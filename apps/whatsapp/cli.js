@@ -288,6 +288,103 @@ sock.ev.on("connection.update", update => {
   }
 });
 
+async function agentApi(path, method = "GET", payload) {
+  const response = await fetch(agentBaseUrl + path, {
+    method,
+    headers: {
+      authorization: "Bearer " + agentToken,
+      ...(payload ? { "content-type": "application/json" } : {})
+    },
+    ...(payload ? { body: JSON.stringify(payload) } : {}),
+    signal: AbortSignal.timeout(30000)
+  });
+  const raw = await response.text();
+  let data = {};
+  try { data = raw ? JSON.parse(raw) : {}; } catch {}
+  if (!response.ok) throw new Error(data.error || "Agente HTTP " + response.status);
+  return data;
+}
+
+async function handleAdminCommand(sock, jid, text) {
+  const command = String(text || "").trim();
+  if (command === "/status") {
+    const status = await agentApi("/api/status");
+    await sendText(sock, jid, "NexCode ativa.\nWorkspace: " + status.workspace + "\nModelo: " + (status.model || "não configurado") + "\nWhatsApp: conectado.");
+    return true;
+  }
+  if (command === "/skills") {
+    const result = await agentApi("/api/skills");
+    const skills = Array.isArray(result.skills) ? result.skills : Array.isArray(result) ? result : [];
+    await sendText(sock, jid, skills.length
+      ? "Skills instaladas:\n" + skills.map((item, index) => (index + 1) + ". " + (item.name || item.filename || item)).join("\n")
+      : "Nenhuma Skill encontrada. Para instalar: /skills instalar https://.../SKILL.md");
+    return true;
+  }
+  if (command.startsWith("/skills instalar ")) {
+    const url = command.slice("/skills instalar ".length).trim();
+    const result = await agentApi("/api/skills", "POST", { url });
+    await sendText(sock, jid, result.ok ? "Skill instalada com sucesso." : "Solicitação de instalação enviada.");
+    return true;
+  }
+  if (command === "/mcp") {
+    const servers = await agentApi("/api/mcp");
+    await sendText(sock, jid, servers.length
+      ? "Servidores MCP:\n" + servers.map((item, index) => (index + 1) + ". " + item.name + " — " + item.status + " — " + item.tools + " ferramentas").join("\n")
+      : "Nenhum servidor MCP cadastrado. Para adicionar: /mcp adicionar Nome|https://servidor/mcp");
+    return true;
+  }
+  if (command.startsWith("/mcp adicionar ")) {
+    const pair = command.slice("/mcp adicionar ".length).split("|");
+    if (pair.length !== 2 || !pair[0].trim() || !pair[1].trim()) {
+      await sendText(sock, jid, "Formato: /mcp adicionar Nome do servidor|https://servidor/mcp");
+      return true;
+    }
+    const result = await agentApi("/api/mcp", "POST", { name: pair[0].trim(), url: pair[1].trim() });
+    await sendText(sock, jid, result.authorizationUrl
+      ? "MCP cadastrado. Autorize pelo link: " + result.authorizationUrl
+      : "MCP: " + (result.message || result.status || "configuração concluída") + (result.tools ? "\nFerramentas: " + result.tools : ""));
+    return true;
+  }
+  if (command.startsWith("/mcp conectar ")) {
+    const name = command.slice("/mcp conectar ".length).trim();
+    const result = await agentApi("/api/mcp/" + encodeURIComponent(name) + "/connect", "POST", {});
+    await sendText(sock, jid, result.authorizationUrl
+      ? "Conclua a autorização do MCP neste link: " + result.authorizationUrl
+      : "MCP: " + (result.message || result.status || "conexão solicitada"));
+    return true;
+  }
+  if (command.startsWith("/mcp remover ")) {
+    const name = command.slice("/mcp remover ".length).trim();
+    await agentApi("/api/mcp/" + encodeURIComponent(name), "DELETE");
+    await sendText(sock, jid, "Servidor MCP removido: " + name);
+    return true;
+  }
+  if (command === "/memoria") {
+    const memory = await agentApi("/api/memory");
+    const nodes = Array.isArray(memory.nodes) ? memory.nodes.slice(0, 15) : [];
+    await sendText(sock, jid, nodes.length
+      ? "Árvore de memória — registros recentes:\n" + nodes.map((item, index) => (index + 1) + ". " + (item.label || "Registro") + (item.detail ? "\n   " + String(item.detail).slice(0, 180) : "")).join("\n")
+      : "A memória ainda não possui registros.");
+    return true;
+  }
+  if (command === "/ajuda") {
+    await sendText(sock, jid, [
+      "NexCode WhatsApp — comandos",
+      "/status — estado do agente",
+      "/skills — listar Skills",
+      "/skills instalar URL — instalar uma Skill",
+      "/mcp — listar servidores MCP",
+      "/mcp adicionar Nome|URL — cadastrar MCP",
+      "/mcp conectar Nome — conectar/autorizar MCP",
+      "/mcp remover Nome — remover MCP",
+      "/memoria — ver registros recentes",
+      "Envie mensagens normais, imagens, vídeos ou documentos para trabalhar com o agente."
+    ].join("\n"));
+    return true;
+  }
+  return false;
+}
+
 sock.ev.on("messages.upsert", async ({ messages, type }) => {
   if (type !== "notify") return;
   for (const message of messages) {
@@ -302,13 +399,13 @@ sock.ev.on("messages.upsert", async ({ messages, type }) => {
       || content.videoMessage?.caption
       || content.documentMessage?.caption
       || "";
-    if (String(textMessage).trim() === "/status") {
-      await sendText(sock, jid, "NexCode ativa. Agente: " + agentBaseUrl + ". WhatsApp conectado.");
-      continue;
-    }
-    if (String(textMessage).trim() === "/ajuda") {
-      await sendText(sock, jid, "Envie uma mensagem para conversar com a NexCode. Você também pode anexar imagens, vídeos e documentos. Comandos: /status e /ajuda. Use a conversa consigo mesmo para manter o acesso privado.");
-      continue;
+    if (String(textMessage).trim().startsWith("/")) {
+      try {
+        if (await handleAdminCommand(sock, jid, textMessage)) continue;
+      } catch (error) {
+        await sendText(sock, jid, "Falha no comando: " + error.message);
+        continue;
+      }
     }
     try {
       const media = await downloadIncoming(message, sock);
