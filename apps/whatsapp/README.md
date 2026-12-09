@@ -39,7 +39,7 @@ Depois de conectado, envie mensagens para a conversa **Mensagem para você** (se
 - A sessão Baileys fica em `~/.nexcode/whatsapp-auth`, com permissões restritas. Não compartilhe nem versione essa pasta.
 - O histórico separado por conversa fica em `~/.nexcode/whatsapp/history.json`.
 - Revogue o dispositivo em **WhatsApp → Aparelhos conectados** se perder acesso ao computador/servidor.
-- Baileys é uma integração comunitária não oficial. Mudanças no WhatsApp podem interromper a conexão ou gerar restrições; use por sua conta e risco.
+- Baileys é uma integração comunitária não oficial e não é afiliada nem endossada pelo WhatsApp. Consulte e respeite os termos de uso da plataforma. Mudanças no WhatsApp podem interromper a conexão ou gerar restrições; use por sua conta e risco.
 
 ## Mídia
 
