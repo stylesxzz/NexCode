@@ -49,7 +49,14 @@ Depois de conectado, envie mensagens para a conversa **Mensagem para você** (se
 
 ## Comandos
 
-- `/status` — verifica o gateway.
+- `/status` — estado do agente e modelo ativo.
+- `/skills` — lista Skills instaladas.
+- `/skills instalar https://.../SKILL.md` — instala uma Skill por HTTPS.
+- `/mcp` — lista servidores MCP cadastrados.
+- `/mcp adicionar Nome|https://servidor/mcp` — cadastra um servidor MCP Streamable HTTP.
+- `/mcp conectar Nome` — inicia conexão ou devolve o link de autorização OAuth.
+- `/mcp remover Nome` — remove um servidor MCP.
+- `/memoria` — mostra os registros recentes da árvore de memória.
 - `/ajuda` — mostra instruções rápidas.
 
 ## Limitações desta primeira etapa
