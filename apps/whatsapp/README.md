@@ -111,3 +111,8 @@ O sandbox não movimenta dinheiro real. Não envie chaves pelo WhatsApp. O proje
 ### Limitações e validação
 
 A API multimodal aceita imagem e vídeo, mas a análise depende dos limites da NVIDIA (o modelo Omni documenta MP4 até 2 minutos). O teste de ponta a ponta ainda exige pareamento real, chave NVIDIA válida e conta Hodle sandbox/produção habilitada. Não considerar produção validada até testar esses fluxos.
+
+
+### Link público da cobrança
+
+Se a NexCode estiver publicada em um domínio HTTPS acessível ao pagador, defina `NEXCODE_PUBLIC_URL=https://seu-dominio.example` no ambiente do processo antes de iniciar o gateway. A criação da cobrança retornará `paymentUrl` no formato `https://seu-dominio.example/pay/{externalId}`; o gateway envia esse link junto com o QR Pix. Sem essa variável, o agente ainda envia o QR Code e o código Pix copia e cola, mas não gera um link público acessível pela internet. Configure HTTPS e um proxy reverso para o servidor local antes de compartilhar links externos.
