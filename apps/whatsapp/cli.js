@@ -1,0 +1,321 @@
+import makeWASocket, {
+  Browsers,
+  DisconnectReason,
+  downloadMediaMessage,
+  useMultiFileAuthState
+} from "@whiskeysockets/baileys";
+import qrcode from "qrcode-terminal";
+import { spawn } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join, basename } from "node:path";
+import { randomBytes } from "node:crypto";
+
+const HOME = join(homedir(), ".nexcode");
+const AUTH_DIR = join(HOME, "whatsapp-auth");
+const DATA_DIR = join(HOME, "whatsapp");
+const HISTORY_FILE = join(DATA_DIR, "history.json");
+const WORKSPACE = process.env.NEXCODE_WORKSPACE || process.cwd();
+const AGENT_HOST = "127.0.0.1";
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_MEDIA_BYTES = 24 * 1024 * 1024;
+const MAX_HISTORY = 12;
+
+await mkdir(AUTH_DIR, { recursive: true, mode: 0o700 });
+await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+
+const readJson = async (path, fallback) => {
+  try { return JSON.parse(await readFile(path, "utf8")); }
+  catch { return fallback; }
+};
+const saveJson = (path, value) =>
+  writeFile(path, JSON.stringify(value, null, 2), { mode: 0o600 });
+
+let history = await readJson(HISTORY_FILE, {});
+let agentProcess;
+let agentBaseUrl;
+let agentToken;
+let stopping = false;
+const activeChats = new Set();
+
+function log(message) {
+  process.stdout.write("[NexCode WhatsApp] " + message + "\n");
+}
+
+async function startAgent() {
+  const port = process.env.NEXCODE_PORT || "4173";
+  const host = process.env.NEXCODE_HOST || AGENT_HOST;
+  agentProcess = spawn(process.execPath, ["apps/agent/server.js", WORKSPACE], {
+    cwd: process.cwd(),
+    env: { ...process.env, NEXCODE_HOST: host, NEXCODE_PORT: port },
+    stdio: ["inherit", "pipe", "pipe"]
+  });
+
+  let buffer = "";
+  let resolved = false;
+  const ready = new Promise((resolve, reject) => {
+    const inspect = chunk => {
+      const text = chunk.toString();
+      process.stdout.write(text);
+      buffer = (buffer + text).slice(-12000);
+      const open = buffer.match(/Open: http:\/\/([^\s]+):(\d+)/);
+      const code = buffer.match(/Pairing code: (\d{6})/);
+      if (open && code && !resolved) {
+        resolved = true;
+        resolve({ url: "http://" + open[1] + ":" + open[2], code: code[1] });
+      }
+    };
+    agentProcess.stdout.on("data", inspect);
+    agentProcess.stderr.on("data", chunk => process.stderr.write(chunk));
+    agentProcess.once("error", reject);
+    agentProcess.once("exit", (code, signal) => {
+      if (!resolved) reject(new Error("O agente local encerrou antes de iniciar (" + code + "/" + signal + ")."));
+      else if (!stopping) shutdown("O agente local foi encerrado.");
+    });
+    setTimeout(() => {
+      if (!resolved) reject(new Error("Tempo esgotado aguardando o agente local. Verifique a porta " + port + "."));
+    }, 30000).unref();
+  });
+  const info = await ready;
+  agentBaseUrl = info.url;
+  const paired = await fetch(agentBaseUrl + "/api/pair", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code: info.code }),
+    signal: AbortSignal.timeout(10000)
+  });
+  const result = await paired.json();
+  if (!paired.ok || !result.token) throw new Error(result.error || "Não foi possível autenticar o gateway no agente local.");
+  agentToken = result.token;
+  log("Agente local autenticado em " + agentBaseUrl + ".");
+}
+
+function splitMessage(text, limit = 3500) {
+  const chunks = [];
+  let rest = String(text || "").trim();
+  while (rest.length > limit) {
+    let cut = rest.lastIndexOf("\n", limit);
+    if (cut < limit * 0.55) cut = rest.lastIndexOf(" ", limit);
+    if (cut < limit * 0.55) cut = limit;
+    chunks.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) chunks.push(rest);
+  return chunks.length ? chunks : ["A NexCode não retornou texto."];
+}
+
+async function sendText(sock, jid, text) {
+  for (const part of splitMessage(text)) await sock.sendMessage(jid, { text: part });
+}
+
+function senderAllowed(message, ownJid) {
+  const jid = message.key?.remoteJid || "";
+  if (!jid.endsWith("@s.whatsapp.net")) return false;
+  const allowlist = (process.env.NEXCODE_WHATSAPP_ALLOWLIST || "")
+    .split(",").map(value => value.trim()).filter(Boolean);
+  const normalized = jid.split(":")[0];
+  const own = String(ownJid || "").split(":")[0];
+  if (normalized === own) return true;
+  return allowlist.some(number => normalized === number.replace(/\D/g, "") + "@s.whatsapp.net");
+}
+
+function unwrapMessage(message) {
+  let content = message.message || {};
+  while (content.ephemeralMessage || content.viewOnceMessage || content.viewOnceMessageV2 || content.documentWithCaptionMessage) {
+    content = content.ephemeralMessage?.message
+      || content.viewOnceMessage?.message
+      || content.viewOnceMessageV2?.message
+      || content.documentWithCaptionMessage?.message
+      || content;
+  }
+  return content;
+}
+
+async function downloadIncoming(message, sock) {
+  const content = unwrapMessage(message);
+  const image = content.imageMessage;
+  const video = content.videoMessage;
+  const document = content.documentMessage;
+  const media = image || video || document;
+  if (!media) return { text: "", attachments: [] };
+
+  const mime = media.mimetype || (image ? "image/jpeg" : video ? "video/mp4" : "application/octet-stream");
+  const name = basename(String(media.fileName || (image ? "imagem.jpg" : video ? "video.mp4" : "arquivo")));
+  const buffer = await downloadMediaMessage(message, "buffer", {}, {
+    logger: undefined,
+    reuploadRequest: sock.updateMediaMessage
+  });
+  const limit = image ? MAX_IMAGE_BYTES : MAX_MEDIA_BYTES;
+  if (!buffer?.length || buffer.length > limit) {
+    throw new Error("O arquivo excede o limite do gateway (" + Math.round(limit / 1024 / 1024) + " MB).");
+  }
+
+  const safeName = name.replace(/[^a-z0-9._-]/gi, "_").slice(-90) || "anexo";
+  const savedName = Date.now() + "-" + randomBytes(3).toString("hex") + "-" + safeName;
+  const filePath = join(WORKSPACE, ".nexo", "whatsapp-media", savedName);
+  await mkdir(join(WORKSPACE, ".nexo", "whatsapp-media"), { recursive: true });
+  await writeFile(filePath, buffer, { mode: 0o600 });
+
+  if (image) {
+    return {
+      text: "Imagem recebida e salva em " + filePath + ".",
+      attachments: [{ name: safeName, mime, data: buffer.toString("base64") }]
+    };
+  }
+  return {
+    text: (video ? "Vídeo" : "Documento") + " recebido e salvo em " + filePath
+      + ". O agente pode trabalhar com o arquivo usando ferramentas locais; análise visual direta de vídeo ainda depende de uma ferramenta de vídeo instalada/configurada.",
+    attachments: []
+  };
+}
+
+function parseSseBlock(block) {
+  let event = "";
+  let data = "";
+  for (const line of block.split(/\r?\n/)) {
+    if (line.startsWith("event:")) event = line.slice(6).trim();
+    if (line.startsWith("data:")) data += line.slice(5).trim();
+  }
+  if (!event || !data) return null;
+  try { return { event, data: JSON.parse(data) }; }
+  catch { return null; }
+}
+
+async function askAgent(sock, jid, sender, messageText, attachments) {
+  if (activeChats.has(sender)) {
+    await sendText(sock, jid, "Já estou processando uma solicitação desta conversa. Aguarde a resposta atual.");
+    return;
+  }
+  activeChats.add(sender);
+  try {
+    await sock.sendPresenceUpdate("composing", jid);
+    const previous = Array.isArray(history[sender]) ? history[sender] : [];
+    const payload = {
+      message: messageText,
+      history: previous.slice(-MAX_HISTORY),
+      attachments,
+      teams: []
+    };
+    const response = await fetch(agentBaseUrl + "/api/chat", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer " + agentToken
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(30 * 60 * 1000)
+    });
+    if (!response.ok || !response.body) {
+      throw new Error("Agente HTTP " + response.status + ": " + (await response.text()).slice(0, 500));
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let answer = "";
+    let lastStatus = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = blocks.pop() || "";
+      for (const block of blocks) {
+        const item = parseSseBlock(block);
+        if (!item) continue;
+        if (item.event === "status" && item.data.message) lastStatus = item.data.message;
+        if (item.event === "assistant") answer = String(item.data.answer || "");
+        if (item.event === "error") throw new Error(item.data.message || "Erro no agente.");
+      }
+    }
+    if (!answer.trim()) throw new Error("A execução terminou sem uma resposta final. " + lastStatus);
+    history[sender] = [...previous, { role: "user", content: messageText }, { role: "assistant", content: answer }].slice(-MAX_HISTORY);
+    await saveJson(HISTORY_FILE, history);
+    await sock.sendPresenceUpdate("paused", jid);
+    await sendText(sock, jid, answer);
+  } catch (error) {
+    await sock.sendPresenceUpdate("paused", jid).catch(() => {});
+    await sendText(sock, jid, "Não consegui concluir a solicitação: " + error.message);
+  } finally {
+    activeChats.delete(sender);
+  }
+}
+
+async function shutdown(reason = "Encerrando.") {
+  if (stopping) return;
+  stopping = true;
+  log(reason);
+  try { agentProcess?.kill("SIGTERM"); } catch {}
+  setTimeout(() => process.exit(0), 500).unref();
+}
+
+process.on("SIGINT", () => shutdown("Interrompido pelo usuário."));
+process.on("SIGTERM", () => shutdown("Serviço encerrado."));
+
+await startAgent();
+const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+const sock = makeWASocket({
+  auth: state,
+  browser: Browsers.ubuntu("NexCode WhatsApp"),
+  printQRInTerminal: false,
+  markOnlineOnConnect: false,
+  syncFullHistory: false
+});
+
+sock.ev.on("creds.update", saveCreds);
+sock.ev.on("connection.update", update => {
+  const { connection, lastDisconnect, qr } = update;
+  if (qr) {
+    log("Leia o QR Code em WhatsApp > Aparelhos conectados > Conectar aparelho:");
+    qrcode.generate(qr, { small: true });
+  }
+  if (connection === "open") {
+    log("WhatsApp conectado. Envie mensagens para sua própria conversa (Mensagem para você) para falar com a NexCode.");
+    log("Por segurança, por padrão só a conversa consigo mesmo é autorizada.");
+  }
+  if (connection === "close" && !stopping) {
+    const status = lastDisconnect?.error?.output?.statusCode;
+    if (status === DisconnectReason.loggedOut) {
+      log("Sessão desconectada. Apague " + AUTH_DIR + " para parear novamente.");
+      shutdown("Sessão do WhatsApp encerrada.");
+    } else {
+      log("Conexão perdida; tentando reconectar...");
+      setTimeout(() => process.exit(1), 1500).unref();
+    }
+  }
+});
+
+sock.ev.on("messages.upsert", async ({ messages, type }) => {
+  if (type !== "notify") return;
+  for (const message of messages) {
+    if (!message.message || message.key?.fromMe === false && !senderAllowed(message, sock.user?.id)) continue;
+    if (!senderAllowed(message, sock.user?.id)) continue;
+    const jid = message.key.remoteJid;
+    const sender = jid.split("@")[0];
+    const content = unwrapMessage(message);
+    const textMessage = content.conversation
+      || content.extendedTextMessage?.text
+      || content.imageMessage?.caption
+      || content.videoMessage?.caption
+      || content.documentMessage?.caption
+      || "";
+    if (String(textMessage).trim() === "/status") {
+      await sendText(sock, jid, "NexCode ativa. Agente: " + agentBaseUrl + ". WhatsApp conectado.");
+      continue;
+    }
+    if (String(textMessage).trim() === "/ajuda") {
+      await sendText(sock, jid, "Envie uma mensagem para conversar com a NexCode. Você também pode anexar imagens, vídeos e documentos. Comandos: /status e /ajuda. Use a conversa consigo mesmo para manter o acesso privado.");
+      continue;
+    }
+    try {
+      const media = await downloadIncoming(message, sock);
+      const prompt = [textMessage, media.text].filter(Boolean).join("\n\n").trim();
+      if (!prompt && !media.attachments.length) continue;
+      await askAgent(sock, jid, sender, prompt || "Analise a imagem anexada.", media.attachments);
+    } catch (error) {
+      await sendText(sock, jid, "Falha ao processar anexo: " + error.message);
+    }
+  }
+});
+
+log("Gateway iniciado. Mantenha este terminal aberto. Ctrl+C encerra o agente e a conexão.");
