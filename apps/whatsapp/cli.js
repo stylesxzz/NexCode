@@ -365,6 +365,21 @@ async function handleAdminCommand(sock, jid, text) {
     await sendText(sock, jid, "Servidor MCP removido: " + name);
     return true;
   }
+  if (command === "/modelos") {
+    const result = await agentApi("/api/models");
+    const models = Array.isArray(result.models) ? result.models : [];
+    await sendText(sock, jid, models.length
+      ? "Modelos configurados:\n" + models.map((item, index) => (index + 1) + ". " + item.name + " — " + item.model + " — " + item.kind + (item.id === result.activeModelId ? " [ATIVO]" : "") + "\n   ID: " + item.id).join("\n")
+      : "Nenhum perfil adicional cadastrado. O modelo padrão é NVIDIA Nemotron 3 Ultra, se NVIDIA_API_KEY estiver configurada.");
+    return true;
+  }
+  if (command.startsWith("/modelo usar ")) {
+    const id = command.slice("/modelo usar ".length).trim();
+    await agentApi("/api/models/activate", "POST", { id });
+    const status = await agentApi("/api/status");
+    await sendText(sock, jid, "Modelo ativo alterado para: " + status.model);
+    return true;
+  }
   if (command === "/memoria") {
     const memory = await agentApi("/api/memory");
     const nodes = Array.isArray(memory.nodes) ? memory.nodes.slice(0, 15) : [];
