@@ -5,6 +5,8 @@ import makeWASocket, {
   useMultiFileAuthState
 } from "@whiskeysockets/baileys";
 import qrcode from "qrcode-terminal";
+import pino from "pino";
+const mediaLogger = pino({ level: "silent" });
 import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -43,11 +45,12 @@ function log(message) {
 }
 
 async function startAgent() {
-  const port = process.env.NEXCODE_PORT || "4173";
   const host = process.env.NEXCODE_HOST || AGENT_HOST;
+  const childEnv = { ...process.env, NEXCODE_HOST: host };
+  if (!process.env.NEXCODE_PORT) delete childEnv.NEXCODE_PORT;
   agentProcess = spawn(process.execPath, ["apps/agent/server.js", WORKSPACE], {
     cwd: process.cwd(),
-    env: { ...process.env, NEXCODE_HOST: host, NEXCODE_PORT: port },
+    env: childEnv,
     stdio: ["inherit", "pipe", "pipe"]
   });
 
@@ -142,7 +145,7 @@ async function downloadIncoming(message, sock) {
   const mime = media.mimetype || (image ? "image/jpeg" : video ? "video/mp4" : "application/octet-stream");
   const name = basename(String(media.fileName || (image ? "imagem.jpg" : video ? "video.mp4" : "arquivo")));
   const buffer = await downloadMediaMessage(message, "buffer", {}, {
-    logger: undefined,
+    logger: mediaLogger,
     reuploadRequest: sock.updateMediaMessage
   });
   const limit = image ? MAX_IMAGE_BYTES : MAX_MEDIA_BYTES;
