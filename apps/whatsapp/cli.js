@@ -229,6 +229,7 @@ async function askAgent(sock, jid, sender, messageText, attachments) {
           const payment = item.data.result;
           const png = await QRCode.toBuffer(payment.qrCode, { type: "png", width: 640, margin: 2 });
           await sock.sendMessage(jid, { image: png, caption: "Cobrança Pix criada.\nValor: R$ " + Number(payment.amountBrl || 0).toFixed(2) + "\nAtivo: " + payment.asset + " (" + payment.network + ")\nExpira: " + (payment.expiresAt || "conforme a Hodle") + "\nID: " + payment.externalId });
+          if (payment.paymentUrl) await sendText(sock, jid, "Link público para pagamento: " + payment.paymentUrl);
           await sendText(sock, jid, "Código Pix copia e cola:\n" + payment.qrCode);
         }
         if (item.event === "error") throw new Error(item.data.message || "Erro no agente.");
