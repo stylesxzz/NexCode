@@ -326,6 +326,12 @@ async function handleAdminCommand(sock, jid, text) {
     await sendText(sock, jid, result.ok ? "Skill instalada com sucesso." : "Solicitação de instalação enviada.");
     return true;
   }
+  if (command.startsWith("/skills remover ")) {
+    const name = command.slice("/skills remover ".length).trim();
+    await agentApi("/api/skills/" + encodeURIComponent(name), "DELETE");
+    await sendText(sock, jid, "Skill removida: " + name);
+    return true;
+  }
   if (command === "/mcp") {
     const servers = await agentApi("/api/mcp");
     await sendText(sock, jid, servers.length
@@ -373,6 +379,7 @@ async function handleAdminCommand(sock, jid, text) {
       "/status — estado do agente",
       "/skills — listar Skills",
       "/skills instalar URL — instalar uma Skill",
+      "/skills remover Nome — remover uma Skill",
       "/mcp — listar servidores MCP",
       "/mcp adicionar Nome|URL — cadastrar MCP",
       "/mcp conectar Nome — conectar/autorizar MCP",
