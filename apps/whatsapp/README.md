@@ -83,6 +83,8 @@ Depois de conectado, envie mensagens para a conversa **Mensagem para você** (se
 - `/mcp adicionar Nome|https://servidor/mcp` — cadastra um servidor MCP Streamable HTTP.
 - `/mcp conectar Nome` — inicia conexão ou devolve o link de autorização OAuth.
 - `/mcp remover Nome` — remove um servidor MCP.
+- `/modelos` — lista os perfis de API e modelos locais configurados.
+- `/modelo usar ID` — seleciona um perfil já cadastrado (não envie chaves secretas pelo WhatsApp).
 - `/memoria` — mostra os registros recentes da árvore de memória.
 - `/ajuda` — mostra instruções rápidas.
 
