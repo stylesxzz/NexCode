@@ -14,10 +14,8 @@ Gateway local para conversar com o agente NexCode pelo WhatsApp pessoal usando B
 Na raiz do repositório:
 
 ```bash
-pnpm install
-cd apps/whatsapp
-npm install
-cd ../..
+pnpm install --frozen-lockfile
+npm install --prefix apps/whatsapp
 ```
 
 ## Iniciar
