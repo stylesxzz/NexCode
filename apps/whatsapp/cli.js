@@ -228,8 +228,8 @@ async function askAgent(sock, jid, sender, messageText, attachments) {
         if (item.event === "tool_result" && item.data.name === "create_hodle_payment" && item.data.result?.qrCode) {
           const payment = item.data.result;
           const png = await QRCode.toBuffer(payment.qrCode, { type: "png", width: 640, margin: 2 });
-          await sock.sendMessage(jid, { image: png, caption: "Cobrança Pix criada.\\nValor: R$ " + Number(payment.amountBrl || 0).toFixed(2) + "\\nAtivo: " + payment.asset + " (" + payment.network + ")\\nExpira: " + (payment.expiresAt || "conforme a Hodle") + "\\nID: " + payment.externalId });
-          await sendText(sock, jid, "Código Pix copia e cola:\\n" + payment.qrCode);
+          await sock.sendMessage(jid, { image: png, caption: "Cobrança Pix criada.\nValor: R$ " + Number(payment.amountBrl || 0).toFixed(2) + "\nAtivo: " + payment.asset + " (" + payment.network + ")\nExpira: " + (payment.expiresAt || "conforme a Hodle") + "\nID: " + payment.externalId });
+          await sendText(sock, jid, "Código Pix copia e cola:\n" + payment.qrCode);
         }
         if (item.event === "error") throw new Error(item.data.message || "Erro no agente.");
       }
