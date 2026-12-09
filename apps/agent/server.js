@@ -51,7 +51,7 @@ const eq=(a,b)=>{const x=Buffer.from(a||""),y=Buffer.from(b||"");return x.length
 const send=(res,s,o)=>{res.writeHead(s,{"content-type":"application/json","cache-control":"no-store"});res.end(JSON.stringify(o))};
 const body=async req=>{let s="";for await(const c of req){s+=c;if(s.length>70*1024*1024)throw Error("Requisição muito grande (limite de 70 MB).")}return s?JSON.parse(s):{}};
 const sse=(res,type,data)=>res.write("event: "+type+"\ndata: "+JSON.stringify(data)+"\n\n");
-function activeModel(){const m=cfg.models.find(x=>x.id===cfg.activeModelId);return m||{baseUrl:cfg.baseUrl,model:cfg.model,apiKey:cfg.apiKey,provider:cfg.provider||"openai-compatible"}}
+function activeModel(){const m=cfg.models.find(x=>x.id===cfg.activeModelId);if(m)return {...m,apiKey:m.apiKey||(/^nvidia\/nemotron-3-ultra-550b-a55b$/i.test(m.model||"")?(process.env.NVIDIA_API_KEY||""):"")};if(cfg.model)return {baseUrl:cfg.baseUrl,model:cfg.model,apiKey:cfg.apiKey,provider:cfg.provider||"openai-compatible"};return {baseUrl:"https://integrate.api.nvidia.com/v1",model:"nvidia/nemotron-3-ultra-550b-a55b",apiKey:process.env.NVIDIA_API_KEY||"",provider:"nvidia",kind:"remote"}}
 async function jsonFetch(url,options={}){const r=await fetch(url,options);const raw=await r.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{data={raw}}if(!r.ok)throw Error(data.error_description||data.error?.message||data.message||raw||("HTTP "+r.status));return data}
 async function oauthStart(server){
  const endpoint=new URL(server.url),resourceMeta=[endpoint.origin+"/.well-known/oauth-protected-resource"+endpoint.pathname,endpoint.origin+"/.well-known/oauth-protected-resource"].filter((v,i,a)=>a.indexOf(v)===i);
@@ -246,9 +246,12 @@ async function tool(name,args,emit){
 async function agent(msgs,emit){
  const model=activeModel();if(!model.model||(!model.apiKey&&!/localhost|127\.0\.0\.1/.test(model.baseUrl||"")))throw Error("Configure um modelo e sua conexão nas Configurações.");
  const isNemotron35=/^nvidia\/nemotron-3\.5-lightning-30b-a3b$/i.test(model.model||"");
- const generation=isNemotron35
-  ?{temperature:1,top_p:0.95,max_tokens:8192,reasoning_budget:4096,chat_template_kwargs:{enable_thinking:true}}
-  :{temperature:0.2,max_tokens:1024};
+ const isNemotronUltra=/^nvidia\/nemotron-3-ultra-550b-a55b$/i.test(model.model||"");
+ const generation=isNemotronUltra
+  ?{temperature:1,top_p:0.95,max_tokens:16384,chat_template_kwargs:{enable_thinking:true,force_nonempty_content:true}}
+  :isNemotron35
+   ?{temperature:1,top_p:0.95,max_tokens:8192,reasoning_budget:4096,chat_template_kwargs:{enable_thinking:true}}
+   :{temperature:0.2,max_tokens:1024};
  const latest=msgs[msgs.length-1],plain=typeof latest?.content==="string"?latest.content:(Array.isArray(latest?.content)?latest.content.map(x=>x.text||"").join(" "):"");
  const simple=/^(oi|olá|ola|hello|hi|bom dia|boa tarde|boa noite|e aí|eai|tudo bem|obrigado|obrigada|valeu)[!.?\s]*$/i.test(plain.trim());
  const wantsTools=/\b(crie|criar|faça|fazer|gere|gerar|construa|construir|implemente|implementar|corrija|corrigir|teste|testar|execute|executar|analise|analisar|investigue|investigar|arquivo|pdf|docx|zip|site|app|aplicativo|projeto|código|codigo|terminal|instale|instalar|compacte|pentest|repositório|repositorio|repo|workspace|pasta|imagem|referência|referencia|internet|pesquise|pesquisar|navegue|navegar|vídeo|video|web)\b/i.test(plain)||Array.isArray(latest?.content);
