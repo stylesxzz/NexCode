@@ -5,6 +5,7 @@ import makeWASocket, {
   useMultiFileAuthState
 } from "@whiskeysockets/baileys";
 import qrcode from "qrcode-terminal";
+import QRCode from "qrcode";
 import pino from "pino";
 const mediaLogger = pino({ level: "silent" });
 import { spawn } from "node:child_process";
@@ -159,17 +160,13 @@ async function downloadIncoming(message, sock) {
   await mkdir(join(WORKSPACE, ".nexo", "whatsapp-media"), { recursive: true });
   await writeFile(filePath, buffer, { mode: 0o600 });
 
-  if (image) {
+  if (image || video) {
     return {
-      text: "Imagem recebida e salva em " + filePath + ".",
+      text: (image ? "Imagem" : "Vídeo") + " recebido e salvo em " + filePath + ".",
       attachments: [{ name: safeName, mime, data: buffer.toString("base64") }]
     };
   }
-  return {
-    text: (video ? "Vídeo" : "Documento") + " recebido e salvo em " + filePath
-      + ". O agente pode trabalhar com o arquivo usando ferramentas locais; análise visual direta de vídeo ainda depende de uma ferramenta de vídeo instalada/configurada.",
-    attachments: []
-  };
+  return { text: "Documento recebido e salvo em " + filePath + ".", attachments: [] };
 }
 
 function parseSseBlock(block) {
@@ -228,6 +225,12 @@ async function askAgent(sock, jid, sender, messageText, attachments) {
         if (!item) continue;
         if (item.event === "status" && item.data.message) lastStatus = item.data.message;
         if (item.event === "assistant") answer = String(item.data.answer || "");
+        if (item.event === "tool_result" && item.data.name === "create_hodle_payment" && item.data.result?.qrCode) {
+          const payment = item.data.result;
+          const png = await QRCode.toBuffer(payment.qrCode, { type: "png", width: 640, margin: 2 });
+          await sock.sendMessage(jid, { image: png, caption: "Cobrança Pix criada.\\nValor: R$ " + Number(payment.amountBrl || 0).toFixed(2) + "\\nAtivo: " + payment.asset + " (" + payment.network + ")\\nExpira: " + (payment.expiresAt || "conforme a Hodle") + "\\nID: " + payment.externalId });
+          await sendText(sock, jid, "Código Pix copia e cola:\\n" + payment.qrCode);
+        }
         if (item.event === "error") throw new Error(item.data.message || "Erro no agente.");
       }
     }

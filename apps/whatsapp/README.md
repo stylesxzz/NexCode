@@ -91,3 +91,23 @@ Depois de conectado, envie mensagens para a conversa **Mensagem para você** (se
 ## Limitações desta primeira etapa
 
 O gateway encaminha mensagens ao endpoint local `/api/chat` do NexCode. Ele reutiliza as capacidades existentes do agente; não adiciona por si só novos runtimes MCP, carregamento contextual de Skills ou sandbox. A instalação/execução desses recursos depende do estado do core NexCode.
+
+
+## WhatsApp, visão multimodal e pagamentos Hodle
+
+- **Modelo principal:** `nvidia/nemotron-3-ultra-550b-a55b` para planejamento, geração de código e ferramentas.
+- **Visão:** `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` para análise de imagens e vídeos recebidos pelo WhatsApp. A análise é enviada como contexto ao agente principal.
+
+Abra `http://127.0.0.1:4173/integrations.html`, pareie com o código exibido no terminal e configure as chaves NVIDIA/Hodle. A chave NVIDIA também pode ser fornecida por `NVIDIA_API_KEY`.
+
+### Hodle: Pix em reais → cripto na carteira
+
+Configure o ambiente sandbox/produção, chave API, ativo, rede, endereço de destino, declaração do titular e subconta opcional. A ferramenta `create_hodle_payment` cria a cobrança usando `POST /api/deposit/asset`. A ferramenta `check_hodle_payment` consulta o estado; só considere a cripto entregue quando o status for `COMPLETED`. No WhatsApp, o gateway envia o QR Pix como imagem e também o código copia e cola.
+
+**Pré-requisitos da conta:** KYC aprovado, rota/ativo habilitados e, para cobranças pagas por clientes, permissão de depósitos de terceiros habilitada pela Hodle. A primeira entrega a uma carteira externa não declarada exige declaração ACAM. Consulte https://docs.hodle.com.br/docs/deposit-asset.
+
+O sandbox não movimenta dinheiro real. Não envie chaves pelo WhatsApp. O projeto armazena chaves no arquivo de configuração local protegido e não armazena PINs nem chaves privadas de carteira.
+
+### Limitações e validação
+
+A API multimodal aceita imagem e vídeo, mas a análise depende dos limites da NVIDIA (o modelo Omni documenta MP4 até 2 minutos). O teste de ponta a ponta ainda exige pareamento real, chave NVIDIA válida e conta Hodle sandbox/produção habilitada. Não considerar produção validada até testar esses fluxos.
