@@ -52,6 +52,7 @@ Depois de conectado, envie mensagens para a conversa **Mensagem para você** (se
 - `/status` — estado do agente e modelo ativo.
 - `/skills` — lista Skills instaladas.
 - `/skills instalar https://.../SKILL.md` — instala uma Skill por HTTPS.
+- `/skills remover Nome` — remove uma Skill instalada.
 - `/mcp` — lista servidores MCP cadastrados.
 - `/mcp adicionar Nome|https://servidor/mcp` — cadastra um servidor MCP Streamable HTTP.
 - `/mcp conectar Nome` — inicia conexão ou devolve o link de autorização OAuth.
