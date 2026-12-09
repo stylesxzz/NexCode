@@ -18,6 +18,32 @@ pnpm install --frozen-lockfile
 npm install --prefix apps/whatsapp
 ```
 
+## Modelo de IA padrão: NVIDIA Nemotron 3 Ultra
+
+Se ainda não houver um modelo selecionado na configuração existente do NexCode, o agente usa como padrão a API NVIDIA:
+
+- Base URL: `https://integrate.api.nvidia.com/v1`
+- Model ID: `nvidia/nemotron-3-ultra-550b-a55b`
+- Chave: variável de ambiente `NVIDIA_API_KEY`
+- Raciocínio: habilitado; saída máxima configurada em 16.384 tokens.
+
+Gere uma chave em [NVIDIA Build](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b) e configure-a antes de iniciar o gateway:
+
+```bash
+export NVIDIA_API_KEY="SUA_CHAVE_NVIDIA"
+pnpm start:whatsapp
+```
+
+Não envie a chave pelo WhatsApp nem a coloque no Git. Em uma sessão nova do terminal, exporte a variável novamente ou configure-a no ambiente do seu serviço. Se já existir um modelo ativo em `~/.nexcode/config.json`, a seleção existente é preservada; você pode trocar o modelo nas configurações do NexCode.
+
+## APIs alternativas e modelos locais
+
+O núcleo NexCode mantém perfis de modelos com endpoint compatível com OpenAI, identificador do modelo e chave próprios. Isso permite conectar provedores de API diferentes e servidores locais compatíveis com a API Chat Completions.
+
+O runtime local GGUF atual utiliza `llama-server` do llama.cpp. Para usar um modelo local, instale o llama.cpp, importe um arquivo GGUF pelo painel local de modelos e selecione o perfil local. O gateway WhatsApp utiliza automaticamente o modelo ativo do núcleo.
+
+**Atenção:** Nemotron 3 Ultra não é um modelo local adequado para um PC comum. A variante NVFP4 tem 550 bilhões de parâmetros totais (55 bilhões ativos) e a NVIDIA recomenda no mínimo quatro GPUs B200 para uma implantação single-node; a variante BF16 requer ainda mais recursos. Use-o pela API NVIDIA. Para uso local, escolha um modelo menor compatível com seu hardware. 
+
 ## Iniciar
 
 Na raiz do repositório:
