@@ -18,23 +18,15 @@ pnpm install --frozen-lockfile
 npm install --prefix apps/whatsapp
 ```
 
-## Modelo de IA padrão: NVIDIA Nemotron 3 Ultra
+## Modelos de IA e funções
 
-Se ainda não houver um modelo selecionado na configuração existente do NexCode, o agente usa como padrão a API NVIDIA:
+Perfis padrão por função:
 
-- Base URL: `https://integrate.api.nvidia.com/v1`
-- Model ID: `nvidia/nemotron-3-ultra-550b-a55b`
-- Chave: variável de ambiente `NVIDIA_API_KEY`
-- Raciocínio: habilitado; saída máxima configurada em 16.384 tokens.
+- **Cérebro:** Kimi K3.1 Pro (`kimi-k3.1-pro`) em `https://api.moonshot.ai/v1`, para raciocínio, planejamento e coordenação. Configure a chave Moonshot no painel `/integrations.html`.
+- **Desenvolvimento:** GLM 5.3 Flash (`z-ai/glm-5.3-flash`) em `https://integrate.api.nvidia.com/v1`, para código, sites, apps, suporte e correção de erros. Use a chave NVIDIA no painel ou `NVIDIA_API_KEY`.
+- O roteamento escolhe o GLM para pedidos técnicos/de desenvolvimento e o Kimi para conversa, planejamento e coordenação.
 
-Gere uma chave em [NVIDIA Build](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b) e configure-a antes de iniciar o gateway:
-
-```bash
-export NVIDIA_API_KEY="SUA_CHAVE_NVIDIA"
-pnpm start:whatsapp
-```
-
-Não envie a chave pelo WhatsApp nem a coloque no Git. Em uma sessão nova do terminal, exporte a variável novamente ou configure-a no ambiente do seu serviço. Se já existir um modelo ativo em `~/.nexcode/config.json`, a seleção existente é preservada; você pode trocar o modelo nas configurações do NexCode.
+As chaves são configuradas em `/integrations.html`; nunca as envie pelo WhatsApp ou as coloque no Git. A chave NVIDIA também pode ser exportada com `export NVIDIA_API_KEY="SUA_CHAVE_NVIDIA"`.
 
 ## APIs alternativas e modelos locais
 
@@ -55,6 +47,13 @@ pnpm start:whatsapp
 O comando inicia o agente local, autentica o gateway usando o código de pareamento local do NexCode e mostra o QR Code do Baileys. No celular, abra **WhatsApp → Aparelhos conectados → Conectar aparelho** e leia o QR.
 
 Depois de conectado, envie mensagens para a conversa **Mensagem para você** (self-chat). O gateway responde usando o mesmo runtime, modelo, ferramentas, workspace, Skills, MCP e memória disponíveis no agente local.
+
+## Cadastro de clientes pela conversa
+
+- Na conversa privada consigo mesmo, envie os dados do cliente e peça explicitamente: **“Salve esta ficha de cliente”**.
+- O agente exige nome, telefone com código do país, e-mail, data de vencimento, canal de lembrete e consentimento explícito para o canal escolhido. Se faltar algo, pergunta antes de salvar.
+- O cadastro é gravado em `~/.nexcode/clients.json`, sem abrir o painel. O comando `/clientes` continua disponível para listar os registros.
+- Telefones já cadastrados não são duplicados.
 
 ## Modo privado e clientes de manutenção
 
@@ -98,7 +97,7 @@ O gateway encaminha mensagens ao endpoint local `/api/chat` do NexCode. Ele reut
 
 ## WhatsApp, visão multimodal e pagamentos Hodle
 
-- **Modelo principal:** `nvidia/nemotron-3-ultra-550b-a55b` para planejamento, geração de código e ferramentas.
+- **Cérebro:** `kimi-k3.1-pro` para planejamento e coordenação. **Desenvolvimento:** `z-ai/glm-5.3-flash` para código, suporte e correções.
 - **Visão:** `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` para análise de imagens e vídeos recebidos pelo WhatsApp. A análise é enviada como contexto ao agente principal.
 
 Abra `http://127.0.0.1:4173/integrations.html`, pareie com o código exibido no terminal e configure as chaves NVIDIA/Hodle. A chave NVIDIA também pode ser fornecida por `NVIDIA_API_KEY`.
@@ -113,7 +112,7 @@ O sandbox não movimenta dinheiro real. Não envie chaves pelo WhatsApp. O proje
 
 ### Limitações e validação
 
-A API multimodal aceita imagem e vídeo, mas a análise depende dos limites da NVIDIA (o modelo Omni documenta MP4 até 2 minutos). O teste de ponta a ponta ainda exige pareamento real, chave NVIDIA válida e conta Hodle sandbox/produção habilitada. Não considerar produção validada até testar esses fluxos.
+A API multimodal aceita imagem e vídeo, mas a análise depende dos limites da NVIDIA (o modelo Omni documenta MP4 até 2 minutos). O teste de ponta a ponta ainda exige pareamento real, chave Moonshot válida, chave NVIDIA válida e conta Hodle sandbox/produção habilitada. Não considerar produção validada até testar esses fluxos.
 
 
 ### Link público da cobrança
