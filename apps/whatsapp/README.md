@@ -26,7 +26,7 @@ Perfis padrão por função:
 - **Desenvolvimento:** GLM 5.3 Flash (`z-ai/glm-5.3-flash`) em `https://integrate.api.nvidia.com/v1`, para código, sites, apps, suporte e correção de erros. Use a chave NVIDIA no painel ou `NVIDIA_API_KEY`.
 - O roteamento escolhe o GLM para pedidos técnicos/de desenvolvimento e o Kimi para conversa, planejamento e coordenação.
 
-As chaves são configuradas em `/integrations.html`; nunca as envie pelo WhatsApp ou as coloque no Git. A chave NVIDIA também pode ser exportada com `export NVIDIA_API_KEY="SUA_CHAVE_NVIDIA"`.
+As chaves são configuradas em `/integrations.html`; nunca as envie pelo WhatsApp ou as coloque no Git. Como alternativa, configure `MOONSHOT_API_KEY` e `NVIDIA_API_KEY` no ambiente do processo.
 
 ## APIs alternativas e modelos locais
 
@@ -34,7 +34,7 @@ O núcleo NexCode mantém perfis de modelos com endpoint compatível com OpenAI,
 
 O runtime local GGUF atual utiliza `llama-server` do llama.cpp. Para usar um modelo local, instale o llama.cpp, importe um arquivo GGUF pelo painel local de modelos e selecione o perfil local. O gateway WhatsApp utiliza automaticamente o modelo ativo do núcleo.
 
-**Atenção:** Nemotron 3 Ultra não é um modelo local adequado para um PC comum. A variante NVFP4 tem 550 bilhões de parâmetros totais (55 bilhões ativos) e a NVIDIA recomenda no mínimo quatro GPUs B200 para uma implantação single-node; a variante BF16 requer ainda mais recursos. Use-o pela API NVIDIA. Para uso local, escolha um modelo menor compatível com seu hardware. 
+As duas funções padrão usam APIs remotas. O NexCode mantém a opção de perfis alternativos e modelos locais GGUF, mas a seleção por função usa os perfis Kimi e GLM descritos acima. 
 
 ## Iniciar
 
