@@ -434,7 +434,7 @@ async function runRenewalReminders(sock) {
       }catch(error){log("Não foi possível reconciliar pagamento de "+client.name+": "+error.message);}
     }
     const due=new Date(client.dueDate+"T00:00:00Z"),days=Math.round((due-today)/86400000);
-    if(days!==3||client.reminderSentFor===client.dueDate)continue;
+    if(days>3||days<1||client.reminderSentFor===client.dueDate)continue;
     const channel=client.channel||"whatsapp";
     if(channel==="whatsapp"&&!client.consentWhatsApp)continue;
     if(channel==="email"&&(!client.consentEmail||!client.email))continue;
