@@ -6,6 +6,7 @@ import makeWASocket, {
 } from "@whiskeysockets/baileys";
 import qrcode from "qrcode-terminal";
 import QRCode from "qrcode";
+import nodemailer from "nodemailer";
 import pino from "pino";
 const mediaLogger = pino({ level: "silent" });
 import { spawn } from "node:child_process";
@@ -115,12 +116,9 @@ async function sendText(sock, jid, text) {
 function senderAllowed(message, ownJid) {
   const jid = message.key?.remoteJid || "";
   if (!jid.endsWith("@s.whatsapp.net")) return false;
-  const allowlist = (process.env.NEXCODE_WHATSAPP_ALLOWLIST || "")
-    .split(",").map(value => value.trim()).filter(Boolean);
   const normalized = jid.split(":")[0];
   const own = String(ownJid || "").split(":")[0];
-  if (normalized === own) return true;
-  return allowlist.some(number => normalized === number.replace(/\D/g, "") + "@s.whatsapp.net");
+  return Boolean(own) && normalized === own;
 }
 
 function unwrapMessage(message) {
@@ -278,7 +276,7 @@ sock.ev.on("connection.update", update => {
   }
   if (connection === "open") {
     log("WhatsApp conectado. Envie mensagens para sua própria conversa (Mensagem para você) para falar com a NexCode.");
-    log("Por segurança, por padrão só a conversa consigo mesmo é autorizada.");
+    log("Modo privado ativo: somente o número conectado pode conversar com o agente. Clientes recebem apenas lembretes cadastrados e autorizados.");
   }
   if (connection === "close" && !stopping) {
     const status = lastDisconnect?.error?.output?.statusCode;
@@ -384,6 +382,11 @@ async function handleAdminCommand(sock, jid, text) {
     await sendText(sock, jid, "Modelo ativo alterado para: " + status.model);
     return true;
   }
+  if (command === "/clientes") {
+    const result=await agentApi("/api/clients"),items=result.clients||[];
+    await sendText(sock,jid,items.length?"Clientes cadastrados:\n"+items.map((c,i)=>(i+1)+". "+c.name+" — R$ 100/mês — vence "+c.dueDate+" — "+c.channel).join("\n"):"Nenhum cliente cadastrado. Use o painel local de clientes.");
+    return true;
+  }
   if (command === "/memoria") {
     const memory = await agentApi("/api/memory");
     const nodes = Array.isArray(memory.nodes) ? memory.nodes.slice(0, 15) : [];
@@ -404,12 +407,62 @@ async function handleAdminCommand(sock, jid, text) {
       "/mcp conectar Nome — conectar/autorizar MCP",
       "/mcp remover Nome — remover MCP",
       "/memoria — ver registros recentes",
+      "/clientes — listar clientes de manutenção",
       "Envie mensagens normais, imagens, vídeos ou documentos para trabalhar com o agente."
     ].join("\n"));
     return true;
   }
   return false;
 }
+
+
+async function runRenewalReminders(sock) {
+  const now=new Date(),today=new Date(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()));
+  const {clients}=await agentApi("/api/clients");
+  for(const client of clients||[]){
+    if(!client.active||!client.dueDate)continue;
+    if(client.lastPaymentId){
+      try{
+        const paid=await agentApi("/api/payments/hodle/"+encodeURIComponent(client.lastPaymentId));
+        if(paid.status==="COMPLETED"){
+          const base=new Date(client.dueDate+"T00:00:00Z"),year=base.getUTCFullYear(),month=base.getUTCMonth()+1,day=base.getUTCDate(),lastDay=new Date(Date.UTC(year,month+1,0)).getUTCDate();
+          client.dueDate=new Date(Date.UTC(year,month,Math.min(day,lastDay))).toISOString().slice(0,10);
+          client.lastPaymentId=null;client.reminderSentFor=null;client.pendingReminder=null;client.lastPaidAt=new Date().toISOString();
+          await agentApi("/api/clients","POST",{...client});
+          log("Renovação confirmada para "+client.name+". Próximo vencimento: "+client.dueDate);
+        }
+      }catch(error){log("Não foi possível reconciliar pagamento de "+client.name+": "+error.message);}
+    }
+    const due=new Date(client.dueDate+"T00:00:00Z"),days=Math.round((due-today)/86400000);
+    if(days!==3||client.reminderSentFor===client.dueDate)continue;
+    const channel=client.channel||"whatsapp";
+    if(channel==="whatsapp"&&!client.consentWhatsApp)continue;
+    if(channel==="email"&&(!client.consentEmail||!client.email))continue;
+    let payment=client.pendingReminder?.dueDate===client.dueDate?client.pendingReminder.payment:null;
+    try{
+      if(!payment){payment=await agentApi("/api/payments/hodle/deposit","POST",{amountBrl:100,description:"Plano mensal de suporte e manutenção — "+client.name});client.pendingReminder={dueDate:client.dueDate,payment};await agentApi("/api/clients","POST",{...client});}
+      const dueLabel=new Date(client.dueDate+"T00:00:00Z").toLocaleDateString("pt-BR",{timeZone:"UTC"});
+      const message="Olá, "+client.name+"! Este é um lembrete da renovação do seu plano mensal de suporte e manutenção NexCode.\nValor: R$ 100,00\nVencimento: "+dueLabel+"\n\nUse o QR Code ou o Pix copia e cola abaixo para renovar. Se já pagou, desconsidere.";
+      if(channel==="whatsapp"){
+        const jid=client.phone+"@s.whatsapp.net",qr=await QRCode.toBuffer(payment.qrCode,{type:"png",width:420,margin:2});
+        await sock.sendMessage(jid,{image:qr,caption:message+(payment.paymentUrl?"\nLink seguro: "+payment.paymentUrl:"")});
+        await sendText(sock,jid,"Pix copia e cola:\n"+payment.qrCode);
+      }else{
+        const email=await agentApi("/api/renewal/email-config");
+        if(!email.host||!email.user||!email.pass)throw new Error("SMTP não configurado.");
+        const transport=nodemailer.createTransport({host:email.host,port:Number(email.port||587),secure:!!email.secure,auth:{user:email.user,pass:email.pass}});
+        const qr=await QRCode.toBuffer(payment.qrCode,{type:"png",width:420,margin:2});
+        try{
+          await transport.sendMail({from:email.from||email.user,to:client.email,subject:"Renovação do suporte NexCode — R$ 100,00",text:message+"\nPix copia e cola:\n"+payment.qrCode+(payment.paymentUrl?"\nLink: "+payment.paymentUrl:""),html:"<p>"+message.replace(/\n/g,"<br>")+"</p><p><b>Pix copia e cola</b></p><p>"+payment.qrCode+"</p><img src=\"cid:pix-renovacao\" alt=\"QR Code Pix\" width=\"220\">"+(payment.paymentUrl?"<p><a href=\""+payment.paymentUrl+"\">Abrir pagamento</a></p>":""),attachments:[{filename:"pix-renovacao.png",content:qr,cid:"pix-renovacao"}]});
+        }finally{transport.close();}
+      }
+      client.reminderSentFor=client.dueDate;client.reminderSentAt=new Date().toISOString();client.pendingReminder=null;client.lastPaymentId=payment.externalId;await agentApi("/api/clients","POST",{...client});
+      log("Lembrete de renovação enviado para "+client.name+" ("+channel+").");
+    }catch(error){log("Falha no lembrete de "+client.name+": "+error.message);}
+  }
+}
+setInterval(()=>runRenewalReminders(sock).catch(error=>log("Scheduler: "+error.message)),60*60*1000).unref();
+setTimeout(()=>runRenewalReminders(sock).catch(error=>log("Scheduler: "+error.message)),20000).unref();
 
 sock.ev.on("messages.upsert", async ({ messages, type }) => {
   if (type !== "notify") return;

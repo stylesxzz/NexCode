@@ -56,11 +56,14 @@ O comando inicia o agente local, autentica o gateway usando o código de pareame
 
 Depois de conectado, envie mensagens para a conversa **Mensagem para você** (self-chat). O gateway responde usando o mesmo runtime, modelo, ferramentas, workspace, Skills, MCP e memória disponíveis no agente local.
 
-## Segurança
+## Modo privado e clientes de manutenção
 
-- Por padrão, apenas a conversa consigo mesmo é autorizada.
-- Para autorizar contatos específicos, defina `NEXCODE_WHATSAPP_ALLOWLIST` com números internacionais separados por vírgula, somente dígitos e código do país.
-- Exemplo: `NEXCODE_WHATSAPP_ALLOWLIST=5511999999999,5531999999999`.
+- O agente só responde mensagens enviadas pelo próprio número conectado, na conversa pessoal consigo mesmo. Não há allowlist nem acesso de clientes ao agente.
+- Clientes são cadastrados no painel local `/clients.html`; cada registro inclui nome, telefone, e-mail, próximo vencimento e canal autorizado.
+- O plano padrão é R$ 100 por mês. Três dias antes do vencimento, o gateway cria uma cobrança Hodle de R$ 100 e envia QR Code + Pix copia e cola pelo canal escolhido.
+- Após a Hodle confirmar `COMPLETED`, o próximo vencimento avança um mês automaticamente.
+- Para WhatsApp, o lembrete sai pelo mesmo número pareado, para o telefone cadastrado. Para e-mail, configure SMTP em `/integrations.html`.
+- Cadastre somente clientes que aceitaram receber lembretes no canal selecionado.
 - Não exponha a porta local do agente à internet.
 - A sessão Baileys fica em `~/.nexcode/whatsapp-auth`, com permissões restritas. Não compartilhe nem versione essa pasta.
 - O histórico separado por conversa fica em `~/.nexcode/whatsapp/history.json`.
