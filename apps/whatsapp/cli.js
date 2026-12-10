@@ -372,7 +372,7 @@ async function handleAdminCommand(sock, jid, text) {
     const models = Array.isArray(result.models) ? result.models : [];
     await sendText(sock, jid, models.length
       ? "Modelos configurados:\n" + models.map((item, index) => (index + 1) + ". " + item.name + " — " + item.model + " — " + item.kind + (item.id === result.activeModelId ? " [ATIVO]" : "") + "\n   ID: " + item.id).join("\n")
-      : "Nenhum perfil adicional cadastrado. O modelo padrão é NVIDIA Nemotron 3 Ultra, se NVIDIA_API_KEY estiver configurada.");
+      : "Perfis padrão: Kimi K3.1 Pro (cérebro) e GLM 5.3 Flash (desenvolvimento). Configure as chaves em Integrações.");
     return true;
   }
   if (command.startsWith("/modelo usar ")) {
