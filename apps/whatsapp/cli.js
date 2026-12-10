@@ -438,18 +438,20 @@ async function runRenewalReminders(sock) {
     const channel=client.channel||"whatsapp";
     if(channel==="whatsapp"&&!client.consentWhatsApp)continue;
     if(channel==="email"&&(!client.consentEmail||!client.email))continue;
-    let payment=client.pendingReminder?.dueDate===client.dueDate?client.pendingReminder.payment:null;
+    let emailSettings=null;
     try{
+      if(channel==="email"){emailSettings=await agentApi("/api/renewal/email-config");if(!emailSettings.host||!emailSettings.user||!emailSettings.pass)throw new Error("SMTP não configurado.");}
+      if(channel==="whatsapp"&&!sock.user?.id)throw new Error("WhatsApp ainda não está conectado.");
+      let payment=client.pendingReminder?.dueDate===client.dueDate?client.pendingReminder.payment:null;
       if(!payment){payment=await agentApi("/api/payments/hodle/deposit","POST",{amountBrl:100,description:"Plano mensal de suporte e manutenção — "+client.name});client.pendingReminder={dueDate:client.dueDate,payment};await agentApi("/api/clients","POST",{...client});}
       const dueLabel=new Date(client.dueDate+"T00:00:00Z").toLocaleDateString("pt-BR",{timeZone:"UTC"});
-      const message="Olá, "+client.name+"! Este é um lembrete da renovação do seu plano mensal de suporte e manutenção NexCode.\nValor: R$ 100,00\nVencimento: "+dueLabel+"\n\nUse o QR Code ou o Pix copia e cola abaixo para renovar. Se já pagou, desconsidere.";
+      const message="Olá, "+client.name+"! Este é um lembrete da renovação do seu plano mensal de suporte e manutenção 24 horas NexCode.\nValor: R$ 100,00\nVencimento: "+dueLabel+"\n\nUse o QR Code ou o Pix copia e cola abaixo para renovar. Se já pagou, desconsidere.";
       if(channel==="whatsapp"){
         const jid=client.phone+"@s.whatsapp.net",qr=await QRCode.toBuffer(payment.qrCode,{type:"png",width:420,margin:2});
         await sock.sendMessage(jid,{image:qr,caption:message+(payment.paymentUrl?"\nLink seguro: "+payment.paymentUrl:"")});
         await sendText(sock,jid,"Pix copia e cola:\n"+payment.qrCode);
       }else{
-        const email=await agentApi("/api/renewal/email-config");
-        if(!email.host||!email.user||!email.pass)throw new Error("SMTP não configurado.");
+        const email=emailSettings;
         const transport=nodemailer.createTransport({host:email.host,port:Number(email.port||587),secure:!!email.secure,auth:{user:email.user,pass:email.pass}});
         const qr=await QRCode.toBuffer(payment.qrCode,{type:"png",width:420,margin:2});
         try{
