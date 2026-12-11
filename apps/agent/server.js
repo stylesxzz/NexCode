@@ -19,7 +19,7 @@ await mkdir(sd,{recursive:true,mode:0o700});
 const read=async(p,d)=>{try{return JSON.parse(await readFile(p,"utf8"))}catch{return d}};
 const cfg=await read(cf,{baseUrl:"https://api.openai.com/v1",model:"",apiKey:"",autonomy:false,mcp:[],models:[]});
 cfg.mcp??=[];cfg.models??=[];cfg.roleModels??={};
-const roleProfiles=[{id:"role-kimi-k31-pro",name:"Kimi K3.1 Pro — Cérebro",baseUrl:"https://integrate.api.nvidia.com/v1",model:"moonshotai/kimi-k3.1-pro",kind:"remote",role:"brain"},{id:"role-glm-53-flash",name:"GLM 5.3 Flash — Desenvolvimento",baseUrl:"https://integrate.api.nvidia.com/v1",model:"z-ai/glm-5.3-flash",kind:"remote",role:"development"}];
+const roleProfiles=[{id:"role-kimi-k31-pro",name:"Kimi K3.1 Pro — Cérebro",baseUrl:"https://integrate.api.nvidia.com/v1",model:"moonshotai/kimi-k3.1-pro",kind:"remote",role:"brain"},{id:"role-glm-53-flash",name:"GLM 5.3 Flash — Executor de desenvolvimento",baseUrl:"https://integrate.api.nvidia.com/v1",model:"z-ai/glm-5.3-flash",kind:"remote",role:"development"},{id:"role-nemotron-3-ultra",name:"Nemotron 3 Ultra 550B — Arquiteto e revisor",baseUrl:"https://integrate.api.nvidia.com/v1",model:"nvidia/nemotron-3-ultra-550b-a55b",kind:"remote",role:"development-review"},{id:"role-nemotron-35-super",name:"Nemotron 3.5 Super VL 120B — Engenharia e qualidade",baseUrl:"https://integrate.api.nvidia.com/v1",model:"nvidia/nemotron-3.5-super-vl-120b-a12b",kind:"remote",role:"development-review"}];
 for(const profile of roleProfiles){const existing=cfg.models.find(x=>x.id===profile.id);if(existing)Object.assign(existing,profile);else cfg.models.push(profile);}
 cfg.roleModels.brain??="role-kimi-k31-pro";cfg.roleModels.development??="role-glm-53-flash";
 let mem=await read(mf,{nodes:[],edges:[]}),token=randomBytes(32).toString("hex"),code=String(Math.floor(100000+Math.random()*900000)),paired=false;
@@ -257,6 +257,35 @@ async function tool(name,args,emit){
  if(name==="create_zip"){if(!Array.isArray(args.files)||!args.files.length)throw Error("Informe ao menos um arquivo ou pasta.");const entries=[];for(const rel of args.files)await collectZipFiles(rel,entries);if(!entries.length)throw Error("Nenhum arquivo encontrado para compactar.");const p=safeWorkspacePath(args.path||"projeto.zip","projeto.zip");await mkdir(resolve(p,".."),{recursive:true});await writeFile(p,makeZip(entries));return{created:relative(WORK,p),format:"ZIP",files:entries.length}}
  if(mcpToolMap.has(name)){const ref=mcpToolMap.get(name),server=mcpLive.get(ref.server);if(!server)throw Error("Servidor MCP desconectado: "+ref.server);return rpc(server,"tools/call",{name:ref.tool,arguments:args})}
  throw Error("Ferramenta desconhecida: "+name)
+}
+async function consultDevelopmentReviewer(profile,msgs){
+ const apiKey=cfg.nvidiaApiKey||process.env.NVIDIA_API_KEY||profile.apiKey||"";
+ if(!apiKey)throw Error("Chave NVIDIA API não configurada.");
+ const context=msgs.filter(m=>m&&["user","assistant"].includes(m.role)).slice(-8).map(m=>{
+  let content=typeof m.content==="string"?m.content:Array.isArray(m.content)?m.content.map(x=>typeof x==="string"?x:(x?.text||"")).join("\n"):"";
+  return content?{role:m.role,content:content.slice(-6500)}:null;
+ }).filter(Boolean);
+ const role=profile.id==="role-nemotron-3-ultra"?"Arquiteto de software e especialista em depuração: avalie arquitetura, dependências, riscos técnicos, estratégia de implementação e causas prováveis de bugs.":"Engenheiro de software e revisor de qualidade: avalie implementação, experiência de uso, acessibilidade, segurança, testes, casos extremos e possíveis regressões.";
+ const messages=[{role:"system",content:"Você é um subagente especialista do NexCode. "+role+" Analise o pedido e o contexto fornecidos. Não afirme que alterou arquivos, não invente resultados de testes e não tente executar ferramentas. Entregue um parecer conciso e acionável: decisões recomendadas, etapas, riscos e verificações."},...context];
+ const response=await fetch(profile.baseUrl.replace(/\/$/,"")+"/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+apiKey},body:JSON.stringify({model:profile.model,messages,temperature:0.5,top_p:0.95,max_tokens:3000,chat_template_kwargs:{enable_thinking:true,force_nonempty_content:true},stream:false}),signal:AbortSignal.timeout(75000)});
+ const raw=await response.text();let data;try{data=raw?JSON.parse(raw):{}}catch{throw Error("Resposta inválida: "+raw.slice(0,220))}
+ if(!response.ok)throw Error(data.error?.message||data.message||("HTTP "+response.status));
+ const content=data.choices?.[0]?.message?.content;
+ if(typeof content!=="string"||!content.trim())throw Error("O modelo retornou resposta vazia.");
+ return content.trim().slice(0,16000);
+}
+async function consultDevelopmentCouncil(msgs,emit){
+ const ids=["role-nemotron-3-ultra","role-nemotron-35-super"],profiles=ids.map(id=>cfg.models.find(m=>m.id===id)).filter(Boolean);
+ if(!profiles.length)return "";
+ emit("status",{message:"Consultando Nemotron 3 Ultra e Nemotron 3.5 Super em paralelo para arquitetura, implementação e revisão…"});
+ const results=await Promise.all(profiles.map(async profile=>{
+  try{return{name:profile.name,content:await consultDevelopmentReviewer(profile,msgs)}}
+  catch(error){return{name:profile.name,error:error.message}}
+ }));
+ const available=results.filter(x=>x.content),failed=results.filter(x=>x.error);
+ if(!available.length){emit("status",{message:"Os Nemotron não responderam; seguindo com o GLM 5.3 Flash."});return "Os revisores Nemotron não ficaram disponíveis nesta solicitação: "+failed.map(x=>x.name+": "+x.error).join(" | ")+". Continue com o GLM sem presumir pareceres."}
+ emit("status",{message:"Pareceres recebidos; GLM 5.3 Flash vai consolidar e executar as alterações."});
+ return "PARECERES PARA A EQUIPE DE DESENVOLVIMENTO (consultas independentes, sem execução de ferramentas):\n"+available.map(x=>"\n## "+x.name+"\n"+x.content).join("\n")+(failed.length?"\n\nModelos indisponíveis nesta solicitação: "+failed.map(x=>x.name+": "+x.error).join(" | "):"")+"\n\nConsolide os pareceres, descarte recomendações incompatíveis com o repositório e execute as mudanças somente com as ferramentas disponíveis. Você, GLM 5.3 Flash, é o executor responsável por editar e testar o código.";
 }
 async function agent(msgs,emit){
  const latest=msgs[msgs.length-1],plain=typeof latest?.content==="string"?latest.content:(Array.isArray(latest?.content)?latest.content.map(x=>x.text||"").join(" "):"");
