@@ -78,14 +78,35 @@ function safeFile(work,path,ext){
  return target;
 }
 async function imageGenerate(body,cfg,work){
- if(!cfg.imageApiKey)throw Error("Configure a chave da API de imagens em Configurações.");
  const prompt=String(body.prompt||"").trim().slice(0,4000);if(!prompt)throw Error("Descreva a imagem.");
- const model=String(body.model||cfg.imageModel||"gpt-image-1");
- const r=await fetch(String(cfg.imageBaseUrl||"https://api.openai.com/v1").replace(/\/$/,"")+"/images/generations",{method:"POST",headers:{authorization:"Bearer "+cfg.imageApiKey,"content-type":"application/json"},body:JSON.stringify({model,prompt,size:["1024x1024","1536x1024","1024x1536"].includes(body.size)?body.size:"1024x1024",quality:["low","medium","high"].includes(body.quality)?body.quality:"medium",n:1}),signal:AbortSignal.timeout(180000)});
- const d=await r.json();if(!r.ok)throw Error(d.error?.message||"API de imagem HTTP "+r.status);
- const item=d.data?.[0];if(!item?.b64_json)throw Error("O provedor não retornou a imagem em base64; este fluxo requer b64_json.");
- const target=safeFile(work,body.fileName||"nexcode-"+Date.now()+".png",".png");await mkdir(resolve(target,".."),{recursive:true});await writeFile(target,Buffer.from(item.b64_json,"base64"),{mode:0o600});
- return {created:relative(resolve(work),target),format:"PNG",revisedPrompt:item.revised_prompt||"",model};
+ const provider=String(body.provider||cfg.imageProvider||"nvidia-flux");
+ const model=String(body.model||cfg.imageModel||(provider==="nvidia-flux"?"black-forest-labs/flux-3-image-klein":"gpt-image-1"));
+ let bytes,revisedPrompt="";
+ if(provider==="nvidia-flux"){
+  const key=cfg.nvidiaApiKey||process.env.NVIDIA_API_KEY||"";if(!key)throw Error("Configure NVIDIA_API_KEY na Central de Integrações.");
+  const endpoint="https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein";
+  const r=await fetch(endpoint,{method:"POST",headers:{authorization:"Bearer "+key,"content-type":"application/json",accept:"application/json"},body:JSON.stringify({prompt}),signal:AbortSignal.timeout(240000)});
+  const type=r.headers.get("content-type")||"";
+  if(!r.ok){const raw=await r.text();throw Error("NVIDIA FLUX HTTP "+r.status+": "+raw.slice(0,500))}
+  if(type.startsWith("image/"))bytes=Buffer.from(await r.arrayBuffer());
+  else {const d=await r.json();const item=d.artifacts?.[0]||d.data?.[0]||d.output?.[0]||d;
+   const encoded=item.base64||item.b64_json||item.image||item.image_base64;
+   const url=item.url||item.image_url;
+   if(encoded)bytes=Buffer.from(String(encoded).replace(/^data:image\\/[^;]+;base64,/,""),"base64");
+   else if(url){const imageResponse=await fetch(url,{signal:AbortSignal.timeout(60000)});if(!imageResponse.ok)throw Error("Falha ao baixar a imagem gerada.");bytes=Buffer.from(await imageResponse.arrayBuffer())}
+   else throw Error("A NVIDIA respondeu, mas o formato da imagem não foi reconhecido. Verifique a API Reference do FLUX na sua conta.");
+   revisedPrompt=item.revised_prompt||"";
+  }
+ }else{
+  if(!cfg.imageApiKey)throw Error("Configure a chave da API de imagens em Configurações.");
+  const r=await fetch(String(cfg.imageBaseUrl||"https://api.openai.com/v1").replace(/\\/$/,"")+"/images/generations",{method:"POST",headers:{authorization:"Bearer "+cfg.imageApiKey,"content-type":"application/json"},body:JSON.stringify({model,prompt,size:["1024x1024","1536x1024","1024x1536"].includes(body.size)?body.size:"1024x1024",quality:["low","medium","high"].includes(body.quality)?body.quality:"medium",n:1}),signal:AbortSignal.timeout(180000)});
+  const d=await r.json();if(!r.ok)throw Error(d.error?.message||"API de imagem HTTP "+r.status);
+  const item=d.data?.[0];if(!item?.b64_json)throw Error("O provedor não retornou a imagem em base64.");
+  bytes=Buffer.from(item.b64_json,"base64");revisedPrompt=item.revised_prompt||"";
+ }
+ if(!bytes?.length)throw Error("A API não retornou dados de imagem.");
+ const target=safeFile(work,body.fileName||"nexcode-"+Date.now()+".png",".png");await mkdir(resolve(target,".."),{recursive:true});await writeFile(target,bytes,{mode:0o600});
+ return {created:relative(resolve(work),target),format:"PNG",revisedPrompt,model,provider};
 }
 async function videoCreate(body,cfg){
  if(!cfg.replicateApiKey)throw Error("Configure o token da Replicate em Configurações para gerar vídeos.");
