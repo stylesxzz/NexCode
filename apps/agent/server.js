@@ -289,7 +289,7 @@ async function consultDevelopmentCouncil(msgs,emit){
 }
 async function agent(msgs,emit){
  const latest=msgs[msgs.length-1],plain=typeof latest?.content==="string"?latest.content:(Array.isArray(latest?.content)?latest.content.map(x=>x.text||"").join(" "):"");
- const developmentIntent=/\b(site|website|app|aplicativo|projeto|programação|programacao|código|codigo|desenvolv|implement|corrig|consert|bug|erro|debug|terminal|deploy|build|frontend|backend|api|banco de dados|repositório|repositorio|refator|teste|suporte técnico|suporte tecnico)\b/i.test(plain);
+  const developmentIntent=/\b(site|website|app|aplicativo|projeto|programação|programacao|programa\w*|código|codigo|desenvolv\w*|implement\w*|corrig\w*|consert\w*|bug|erro|debug|terminal|deploy|build|frontend|backend|api|banco de dados|repositório|repositorio|refator\w*|teste\w*|suporte técnico|suporte tecnico)\b/i.test(plain);
  const model=activeModel(developmentIntent?"development":"brain");if(!model.model||(!model.apiKey&&!/localhost|127\.0\.0\.1/.test(model.baseUrl||"")))throw Error("Configure um modelo e sua conexão nas Configurações.");
  if(developmentIntent){const advice=await consultDevelopmentCouncil(msgs,emit);if(advice)msgs=[...msgs.slice(0,-1),{role:"system",content:advice},msgs[msgs.length-1]];}
   const isKimi=/^(moonshotai\/)?kimi-k3\.1-pro$/i.test(model.model||"");
