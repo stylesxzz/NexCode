@@ -22,7 +22,6 @@ npm install --prefix apps/whatsapp
 
 Perfis padrão por função:
 
-- **Cérebro:** Kimi K3.1 Pro (`moonshotai/kimi-k3.1-pro`) em `https://integrate.api.nvidia.com/v1`, para raciocínio, planejamento e coordenação.
 - **Cérebro principal:** Kimi K3.1 Pro (`moonshotai/kimi-k3.1-pro`) para raciocínio, planejamento e coordenação.
 - **Executor de desenvolvimento:** GLM 5.3 Flash (`z-ai/glm-5.3-flash`) para editar arquivos, executar ferramentas, testar e consolidar as mudanças.
 - **Arquiteto e depurador paralelo:** Nemotron 3 Ultra 550B (`nvidia/nemotron-3-ultra-550b-a55b`) para arquitetura, estratégia técnica, dependências e diagnóstico de bugs.
@@ -37,7 +36,7 @@ O núcleo NexCode mantém perfis de modelos com endpoint compatível com OpenAI,
 
 O runtime local GGUF atual utiliza `llama-server` do llama.cpp. Para usar um modelo local, instale o llama.cpp, importe um arquivo GGUF pelo painel local de modelos e selecione o perfil local. O gateway WhatsApp utiliza automaticamente o modelo ativo do núcleo.
 
-As duas funções padrão usam APIs remotas. O NexCode mantém a opção de perfis alternativos e modelos locais GGUF, mas a seleção por função usa os perfis Kimi e GLM descritos acima. 
+Os perfis padrão usam APIs remotas. O NexCode mantém a opção de perfis alternativos e modelos locais GGUF. Em pedidos de desenvolvimento, os pareceres independentes dos dois Nemotron são incorporados ao contexto do GLM executor. 
 
 ## Iniciar
 
@@ -115,7 +114,7 @@ O sandbox não movimenta dinheiro real. Não envie chaves pelo WhatsApp. O proje
 
 ### Limitações e validação
 
-A API multimodal aceita imagem e vídeo, mas a análise depende dos limites da NVIDIA (o modelo Omni documenta MP4 até 2 minutos). O teste de ponta a ponta ainda exige pareamento real, acesso de API ao Kimi habilitado na NVIDIA e chave NVIDIA válida e conta Hodle sandbox/produção habilitada. Não considerar produção validada até testar esses fluxos.
+A API multimodal aceita imagem e vídeo, mas a análise depende dos limites da NVIDIA (o modelo Omni documenta MP4 até 2 minutos). O teste de ponta a ponta ainda exige pareamento real, acesso de API aos modelos selecionados habilitado na NVIDIA e chave NVIDIA válida e conta Hodle sandbox/produção habilitada. Não considerar produção validada até testar esses fluxos.
 
 
 ### Link público da cobrança
