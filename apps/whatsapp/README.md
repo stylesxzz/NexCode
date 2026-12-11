@@ -23,8 +23,11 @@ npm install --prefix apps/whatsapp
 Perfis padrão por função:
 
 - **Cérebro:** Kimi K3.1 Pro (`moonshotai/kimi-k3.1-pro`) em `https://integrate.api.nvidia.com/v1`, para raciocínio, planejamento e coordenação.
-- **Desenvolvimento:** GLM 5.3 Flash (`z-ai/glm-5.3-flash`) no mesmo endpoint NVIDIA, para código, sites, apps, suporte e correção de erros.
-- Os dois perfis usam uma única chave `NVIDIA_API_KEY`, configurada no painel `/integrations.html` ou no ambiente do processo. O roteamento escolhe o GLM para pedidos técnicos/de desenvolvimento e o Kimi para conversa, planejamento e coordenação.
+- **Cérebro principal:** Kimi K3.1 Pro (`moonshotai/kimi-k3.1-pro`) para raciocínio, planejamento e coordenação.
+- **Executor de desenvolvimento:** GLM 5.3 Flash (`z-ai/glm-5.3-flash`) para editar arquivos, executar ferramentas, testar e consolidar as mudanças.
+- **Arquiteto e depurador paralelo:** Nemotron 3 Ultra 550B (`nvidia/nemotron-3-ultra-550b-a55b`) para arquitetura, estratégia técnica, dependências e diagnóstico de bugs.
+- **Engenharia e revisão paralela:** Nemotron 3.5 Super VL 120B (`nvidia/nemotron-3.5-super-vl-120b-a12b`) para implementação, qualidade, UX, segurança, testes e casos extremos.
+- Os quatro perfis usam a mesma chave `NVIDIA_API_KEY`, configurada no painel `/integrations.html` ou no ambiente do processo. Em pedidos de desenvolvimento, Ultra e Super são consultados em paralelo e seus pareceres são entregues ao GLM; somente o GLM executa as alterações e os comandos. Para conversas comuns, o Kimi continua sendo o cérebro principal.
 
 **Atenção ao acesso do Kimi:** o modelo aparece no catálogo NVIDIA, mas a disponibilidade de chamadas pela API pode estar limitada a preview/playground e variar por conta. Antes de depender dele, confirme no NVIDIA Build se a API está habilitada para sua conta. Se a NVIDIA ainda não liberou, o Kimi retornará erro de autorização/indisponibilidade; o GLM continua usando a mesma chave normalmente. Nunca envie chaves pelo WhatsApp nem as coloque no Git.
 
@@ -97,10 +100,10 @@ O gateway encaminha mensagens ao endpoint local `/api/chat` do NexCode. Ele reut
 
 ## WhatsApp, visão multimodal e pagamentos Hodle
 
-- **Cérebro:** `moonshotai/kimi-k3.1-pro` pela NVIDIA. **Desenvolvimento:** `z-ai/glm-5.3-flash` pela NVIDIA. Os dois usam a mesma chave NVIDIA.
+- **Cérebro:** `moonshotai/kimi-k3.1-pro` pela NVIDIA. **Desenvolvimento:** `z-ai/glm-5.3-flash` executa as tarefas; `nvidia/nemotron-3-ultra-550b-a55b` e `nvidia/nemotron-3.5-super-vl-120b-a12b` contribuem com pareceres paralelos. Todos usam a mesma chave NVIDIA.
 - **Visão:** `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` para análise de imagens e vídeos recebidos pelo WhatsApp. A análise é enviada como contexto ao agente principal.
 
-Abra `http://127.0.0.1:4173/integrations.html`, pareie com o código exibido no terminal e configure as chave NVIDIA/Hodle. A mesma chave NVIDIA autentica os dois modelos (desde que o acesso ao Kimi API esteja habilitado na sua conta) e também pode ser fornecida por `NVIDIA_API_KEY`.
+Abra `http://127.0.0.1:4173/integrations.html`, pareie com o código exibido no terminal e configure as chave NVIDIA/Hodle. A chave NVIDIA autentica os perfis Kimi, GLM e os dois revisores Nemotron, desde que estejam habilitados para sua conta, e também pode ser fornecida por `NVIDIA_API_KEY`. As consultas aos dois revisores acrescentam chamadas e consumo de API em cada tarefa de desenvolvimento; se um revisor falhar ou não estiver liberado, o GLM continua sozinho.
 
 ### Hodle: Pix em reais → cripto na carteira
 
