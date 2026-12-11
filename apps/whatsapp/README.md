@@ -101,6 +101,8 @@ O gateway encaminha mensagens ao endpoint local `/api/chat` do NexCode. Ele reut
 
 - **Cérebro:** `moonshotai/kimi-k3.1-pro` pela NVIDIA. **Desenvolvimento:** `z-ai/glm-5.3-flash` executa as tarefas; `nvidia/nemotron-3-ultra-550b-a55b` e `nvidia/nemotron-3.5-super-vl-120b-a12b` contribuem com pareceres paralelos. Todos usam a mesma chave NVIDIA.
 - **Visão:** `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` para análise de imagens e vídeos recebidos pelo WhatsApp. A análise é enviada como contexto ao agente principal.
+- **Imagem:** `black-forest-labs/flux-3-image-klein` pela NVIDIA FLUX API (`https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein`), usando a mesma `NVIDIA_API_KEY`. A saída é salva em `generated-media/` no workspace.
+- **Áudio/voz:** `nvidia/magpie-tts-zeroshot` foi adicionado ao catálogo de integrações como modelo-alvo. A NVIDIA atualmente indica acesso mediante solicitação e não apresenta endpoint público liberado para todas as contas; geração de áudio ainda não é considerada funcional até liberação e validação do endpoint. `nemotron-transcribe` é alternativa para transcrição, mas está listado como download/local, não endpoint hospedado.
 
 Abra `http://127.0.0.1:4173/integrations.html`, pareie com o código exibido no terminal e configure as chave NVIDIA/Hodle. A chave NVIDIA autentica os perfis Kimi, GLM e os dois revisores Nemotron, desde que estejam habilitados para sua conta, e também pode ser fornecida por `NVIDIA_API_KEY`. As consultas aos dois revisores acrescentam chamadas e consumo de API em cada tarefa de desenvolvimento; se um revisor falhar ou não estiver liberado, o GLM continua sozinho.
 
