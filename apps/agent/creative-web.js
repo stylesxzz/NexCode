@@ -92,7 +92,7 @@ async function imageGenerate(body,cfg,work){
   else {const d=await r.json();const item=d.artifacts?.[0]||d.data?.[0]||d.output?.[0]||d;
    const encoded=item.base64||item.b64_json||item.image||item.image_base64;
    const url=item.url||item.image_url;
-   if(encoded)bytes=Buffer.from(String(encoded).replace(/^data:image\\/[^;]+;base64,/,""),"base64");
+   if(encoded)bytes=Buffer.from(String(encoded).replace(/^data:image\/[^;]+;base64,/,""),"base64");
    else if(url){const imageResponse=await fetch(url,{signal:AbortSignal.timeout(60000)});if(!imageResponse.ok)throw Error("Falha ao baixar a imagem gerada.");bytes=Buffer.from(await imageResponse.arrayBuffer())}
    else throw Error("A NVIDIA respondeu, mas o formato da imagem não foi reconhecido. Verifique a API Reference do FLUX na sua conta.");
    revisedPrompt=item.revised_prompt||"";
