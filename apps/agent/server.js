@@ -60,7 +60,7 @@ async function runWorkflow(flow,input){
 const inside=(base,p)=>{const r=relative(base,p);return r===""||(!r.startsWith("..")&&!isAbsolute(r))};
 const eq=(a,b)=>{const x=Buffer.from(a||""),y=Buffer.from(b||"");return x.length===y.length&&timingSafeEqual(x,y)};
 const requestIp=req=>(process.env.NEXCODE_TRUST_PROXY==="1"?String(req.headers["x-forwarded-for"]||"").split(",")[0].trim():"")||req.socket.remoteAddress||"unknown";
-const isLoopbackRequest=req=>{const ip=req.socket.remoteAddress||"";return ip==="::1"||ip==="::ffff:127.0.0.1"||ip.startsWith("127.")};
+const isLoopbackRequest=req=>{const ip=requestIp(req),rawHost=String(req.headers.host||"").toLowerCase(),host=rawHost.startsWith("[")?rawHost.slice(1,rawHost.indexOf("]")):rawHost.split(":")[0];return (ip==="::1"||ip==="::ffff:127.0.0.1"||ip.startsWith("127."))&&["localhost","127.0.0.1","::1"].includes(host)};
 const cookieValue=(req,name)=>{for(const part of String(req.headers.cookie||"").split(";")){const i=part.indexOf("=");if(i>=0&&part.slice(0,i).trim()===name)return decodeURIComponent(part.slice(i+1).trim())}return""};
 function dashboardSession(req){const id=cookieValue(req,"nexcode_session");if(!id)return null;const session=dashboardSessions.get(id);if(!session)return null;if(session.expiresAt<Date.now()){dashboardSessions.delete(id);return null}session.expiresAt=Date.now()+8*60*60*1000;return session}
 const isDashboardAuthenticated=req=>!!dashboardSession(req);
