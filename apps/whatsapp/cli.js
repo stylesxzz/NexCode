@@ -39,6 +39,7 @@ let history = await readJson(HISTORY_FILE, {});
 let agentProcess;
 let agentBaseUrl;
 let agentToken;
+let ownerAllowed = false;
 let stopping = false;
 const activeChats = new Set();
 
@@ -138,11 +139,12 @@ async function downloadIncoming(message, sock) {
   const image = content.imageMessage;
   const video = content.videoMessage;
   const document = content.documentMessage;
-  const media = image || video || document;
+  const audio = content.audioMessage;
+  const media = image || video || document || audio;
   if (!media) return { text: "", attachments: [] };
 
-  const mime = media.mimetype || (image ? "image/jpeg" : video ? "video/mp4" : "application/octet-stream");
-  const name = basename(String(media.fileName || (image ? "imagem.jpg" : video ? "video.mp4" : "arquivo")));
+  const mime = media.mimetype || (image ? "image/jpeg" : video ? "video/mp4" : audio ? "audio/ogg" : "application/octet-stream");
+  const name = basename(String(media.fileName || (image ? "imagem.jpg" : video ? "video.mp4" : audio ? "nota-de-voz.ogg" : "arquivo")));
   const buffer = await downloadMediaMessage(message, "buffer", {}, {
     logger: mediaLogger,
     reuploadRequest: sock.updateMediaMessage
@@ -158,11 +160,19 @@ async function downloadIncoming(message, sock) {
   await mkdir(join(WORKSPACE, ".nexo", "whatsapp-media"), { recursive: true });
   await writeFile(filePath, buffer, { mode: 0o600 });
 
+  if (audio) {
+    const wavPath = filePath.replace(/\.[^.]+$/, "") + ".wav";
+    await new Promise((resolve, reject) => {
+      const proc = spawn("ffmpeg", ["-y", "-i", filePath, "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wavPath], { stdio: "ignore" });
+      proc.once("error", error => reject(new Error("Para analisar notas de voz, instale FFmpeg (Linux: sudo apt install ffmpeg; Termux: pkg install ffmpeg). " + error.message)));
+      proc.once("close", code => code === 0 ? resolve() : reject(new Error("FFmpeg não conseguiu converter a nota de voz para WAV (código " + code + ").")));
+    });
+    const wav = await readFile(wavPath);
+    if (!wav.length || wav.length > 20 * 1024 * 1024) throw new Error("Áudio convertido excede 20 MB.");
+    return { text: "Nota de voz recebida e convertida para WAV. Analise/transcreva o áudio e responda ao conteúdo falado.", attachments: [{ name: basename(wavPath), mime: "audio/wav", data: wav.toString("base64") }] };
+  }
   if (image || video) {
-    return {
-      text: (image ? "Imagem" : "Vídeo") + " recebido e salvo em " + filePath + ".",
-      attachments: [{ name: safeName, mime, data: buffer.toString("base64") }]
-    };
+    return { text: (image ? "Imagem" : "Vídeo") + " recebido e salvo em " + filePath + ".", attachments: [{ name: safeName, mime, data: buffer.toString("base64") }] };
   }
   return { text: "Documento recebido e salvo em " + filePath + ".", attachments: [] };
 }
@@ -187,6 +197,7 @@ async function askAgent(sock, jid, sender, messageText, attachments) {
   activeChats.add(sender);
   try {
     await sock.sendPresenceUpdate("composing", jid);
+    await agentApi("/api/telemetry","POST",{type:"message_received"}).catch(()=>{});
     const previous = Array.isArray(history[sender]) ? history[sender] : [];
     const payload = {
       message: messageText,
@@ -238,9 +249,11 @@ async function askAgent(sock, jid, sender, messageText, attachments) {
     await saveJson(HISTORY_FILE, history);
     await sock.sendPresenceUpdate("paused", jid);
     await sendText(sock, jid, answer);
+    await agentApi("/api/telemetry","POST",{type:"message_sent"}).catch(()=>{});
   } catch (error) {
     await sock.sendPresenceUpdate("paused", jid).catch(() => {});
     await sendText(sock, jid, "Não consegui concluir a solicitação: " + error.message);
+    await agentApi("/api/telemetry","POST",{type:"error"}).catch(()=>{});
   } finally {
     activeChats.delete(sender);
   }
@@ -268,17 +281,22 @@ const sock = makeWASocket({
 });
 
 sock.ev.on("creds.update", saveCreds);
+setInterval(()=>{if(sock.user?.id){agentApi("/api/whatsapp/state").then(s=>{ownerAllowed=s.ownerMatches===true}).catch(()=>{ownerAllowed=false})}},15000).unref();
 sock.ev.on("connection.update", update => {
   const { connection, lastDisconnect, qr } = update;
   if (qr) {
-    log("Leia o QR Code em WhatsApp > Aparelhos conectados > Conectar aparelho:");
+    log("Leia o QR Code pelo painel NexCode ou em WhatsApp > Aparelhos conectados.");
     qrcode.generate(qr, { small: true });
+    void QRCode.toDataURL(qr,{width:360,margin:2}).then(qrDataUrl=>agentApi("/api/whatsapp/state","POST",{status:"qr",qrDataUrl})).catch(error=>log("Não foi possível atualizar o QR no painel: "+error.message));
   }
   if (connection === "open") {
-    log("WhatsApp conectado. Envie mensagens para sua própria conversa (Mensagem para você) para falar com a NexCode.");
-    log("Modo privado ativo: somente o número conectado pode conversar com o agente. Clientes recebem apenas lembretes cadastrados e autorizados.");
+    const phone=String(sock.user?.id||"").split("@")[0].split(":")[0].replace(/\\D/g,"");
+    log("WhatsApp conectado. Validando o número do proprietário…");
+    void agentApi("/api/whatsapp/state","POST",{status:"connected",phone}).then(result=>{ownerAllowed=result.ownerMatches===true;if(ownerAllowed)log("Número do proprietário confirmado. Modo privado ativo; clientes não têm acesso ao agente.");else log("ATENÇÃO: o número conectado não corresponde ao número do proprietário configurado; as mensagens do agente serão bloqueadas.");}).catch(error=>{ownerAllowed=false;log("Falha ao validar o número proprietário: "+error.message)});
   }
   if (connection === "close" && !stopping) {
+    ownerAllowed=false;
+    void agentApi("/api/whatsapp/state","POST",{status:"disconnected"}).catch(()=>{});
     const status = lastDisconnect?.error?.output?.statusCode;
     if (status === DisconnectReason.loggedOut) {
       log("Sessão desconectada. Apague " + AUTH_DIR + " para parear novamente.");
@@ -459,7 +477,7 @@ async function runRenewalReminders(sock) {
         }finally{transport.close();}
       }
       client.reminderSentFor=client.dueDate;client.reminderSentAt=new Date().toISOString();client.pendingReminder=null;client.lastPaymentId=payment.externalId;await agentApi("/api/clients","POST",{...client});
-      log("Lembrete de renovação enviado para "+client.name+" ("+channel+").");
+      log("Lembrete de renovação enviado para "+client.name+" ("+channel+").");await agentApi("/api/telemetry","POST",{type:"renewal_sent",label:"Lembrete de renovação enviado"}).catch(()=>{});
     }catch(error){log("Falha no lembrete de "+client.name+": "+error.message);}
   }
 }
@@ -469,7 +487,7 @@ setTimeout(()=>runRenewalReminders(sock).catch(error=>log("Scheduler: "+error.me
 sock.ev.on("messages.upsert", async ({ messages, type }) => {
   if (type !== "notify") return;
   for (const message of messages) {
-    if (!message.message || message.key?.fromMe === false && !senderAllowed(message, sock.user?.id)) continue;
+    if (!ownerAllowed || !message.message) continue;
     if (!senderAllowed(message, sock.user?.id)) continue;
     const jid = message.key.remoteJid;
     const sender = jid.split("@")[0];
