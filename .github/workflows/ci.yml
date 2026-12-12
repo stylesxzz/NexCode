@@ -27,6 +27,8 @@ jobs:
         run: pnpm --recursive list --depth -1
       - name: Validate local web workspace syntax
         run: pnpm check:web
+      - name: Validate WhatsApp gateway syntax
+        run: pnpm check:whatsapp
       - name: Typecheck
         run: pnpm typecheck
       - name: Tests
