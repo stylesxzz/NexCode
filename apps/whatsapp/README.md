@@ -102,7 +102,7 @@ O gateway encaminha mensagens ao endpoint local `/api/chat` do NexCode. Ele reut
 - **Cérebro:** `moonshotai/kimi-k3.1-pro` pela NVIDIA. **Desenvolvimento:** `z-ai/glm-5.3-flash` executa as tarefas; `nvidia/nemotron-3-ultra-550b-a55b` e `nvidia/nemotron-3.5-super-vl-120b-a12b` contribuem com pareceres paralelos. Todos usam a mesma chave NVIDIA.
 - **Visão:** `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` para análise de imagens e vídeos recebidos pelo WhatsApp. A análise é enviada como contexto ao agente principal.
 - **Imagem:** `black-forest-labs/flux-3-image-klein` pela NVIDIA FLUX API (`https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein`), usando a mesma `NVIDIA_API_KEY`. A saída é salva em `generated-media/` no workspace.
-- **Áudio/voz:** `nvidia/magpie-tts-zeroshot` foi adicionado ao catálogo de integrações como modelo-alvo. A NVIDIA atualmente indica acesso mediante solicitação e não apresenta endpoint público liberado para todas as contas; geração de áudio ainda não é considerada funcional até liberação e validação do endpoint. `nemotron-transcribe` é alternativa para transcrição, mas está listado como download/local, não endpoint hospedado.
+- **Áudio recebido:** notas de voz são processadas pelo Nemotron 3 Nano Omni após conversão FFmpeg para WAV; TTS de saída e o modelo Magpie foram removidos desta configuração.
 
 Abra `http://127.0.0.1:4173/integrations.html`, pareie com o código exibido no terminal e configure as chave NVIDIA/Hodle. A chave NVIDIA autentica os perfis Kimi, GLM e os dois revisores Nemotron, desde que estejam habilitados para sua conta, e também pode ser fornecida por `NVIDIA_API_KEY`. As consultas aos dois revisores acrescentam chamadas e consumo de API em cada tarefa de desenvolvimento; se um revisor falhar ou não estiver liberado, o GLM continua sozinho.
 
@@ -122,3 +122,24 @@ A API multimodal aceita imagem e vídeo, mas a análise depende dos limites da N
 ### Link público da cobrança
 
 Se a NexCode estiver publicada em um domínio HTTPS acessível ao pagador, defina `NEXCODE_PUBLIC_URL=https://seu-dominio.example` no ambiente do processo antes de iniciar o gateway. A criação da cobrança retornará `paymentUrl` no formato `https://seu-dominio.example/pay/{externalId}`; o gateway envia esse link junto com o QR Pix. Sem essa variável, o agente ainda envia o QR Code e o código Pix copia e cola, mas não gera um link público acessível pela internet. Configure HTTPS e um proxy reverso para o servidor local antes de compartilhar links externos.
+
+
+## Dashboard privado e primeira configuração
+
+- Inicie com `pnpm start:whatsapp`; o gateway inicia o agente local e imprime o endereço do painel e o QR do WhatsApp.
+- Abra `http://127.0.0.1:4173/`. Na primeira configuração, crie uma senha de pelo menos 12 caracteres, informe o telefone do proprietário em formato internacional e a chave NVIDIA. A senha é guardada como hash scrypt; a sessão do navegador usa cookie HttpOnly temporário.
+- Depois entre no painel com a senha. O QR aparece no bloco WhatsApp do dashboard. O número conectado precisa corresponder ao número do proprietário cadastrado; caso contrário, as mensagens para o agente ficam bloqueadas.
+- O painel mostra contadores locais de mensagens recebidas/enviadas, execuções, erros e chamadas por modelo, atividade recente, estado WhatsApp e saúde das APIs. Os contadores mostram chamadas observadas pelo NexCode, não custo, tokens ou cota oficial da NVIDIA.
+- O painel de clientes permanece em `/clients.html`; integrações em `/integrations.html`; o workspace web anterior fica em `/workspace.html`.
+
+### Domínio público opcional
+
+- Por padrão o servidor escuta em `127.0.0.1`, acessível apenas nesse computador.
+- Para acesso de outros aparelhos, cadastre domínio HTTPS em Configurações. O valor é guardado, mas reinicie o NexCode para escutar em `0.0.0.0`. Configure também DNS e proxy reverso/túnel HTTPS (Caddy, Nginx ou Cloudflare Tunnel) para a porta local; salvar o domínio não publica a máquina automaticamente.
+- Só defina `NEXCODE_TRUST_PROXY=1` atrás de um proxy confiável que sobrescreva `X-Forwarded-For` e `X-Forwarded-Proto`. Não exponha o servidor diretamente sem HTTPS e proxy reverso confiável.
+
+### Notas de voz e chamadas
+
+- Notas de voz recebidas são convertidas com FFmpeg para WAV e enviadas ao Nemotron 3 Nano Omni para análise. Instale FFmpeg (`sudo apt install ffmpeg` no Debian/Ubuntu; `pkg install ffmpeg` no Termux).
+- O model card NVIDIA declara entrada WAV/MP3 e suporte de idioma em inglês; português precisa de validação. As respostas desta versão continuam em texto.
+- Atendimento de chamadas WhatsApp e conversa por voz em tempo real ainda não estão implementados. Isso exige módulo VoIP compatível, canal de áudio em tempo real, FFmpeg e TTS; não é equivalente a receber uma nota de voz.
