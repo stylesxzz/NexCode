@@ -99,7 +99,7 @@ async function imageGenerate(body,cfg,work){
   }
  }else{
   if(!cfg.imageApiKey)throw Error("Configure a chave da API de imagens em Configurações.");
-  const r=await fetch(String(cfg.imageBaseUrl||"https://api.openai.com/v1").replace(/\\/$/,"")+"/images/generations",{method:"POST",headers:{authorization:"Bearer "+cfg.imageApiKey,"content-type":"application/json"},body:JSON.stringify({model,prompt,size:["1024x1024","1536x1024","1024x1536"].includes(body.size)?body.size:"1024x1024",quality:["low","medium","high"].includes(body.quality)?body.quality:"medium",n:1}),signal:AbortSignal.timeout(180000)});
+  const r=await fetch(String(cfg.imageBaseUrl||"https://api.openai.com/v1").replace(/\/$/,"")+"/images/generations",{method:"POST",headers:{authorization:"Bearer "+cfg.imageApiKey,"content-type":"application/json"},body:JSON.stringify({model,prompt,size:["1024x1024","1536x1024","1024x1536"].includes(body.size)?body.size:"1024x1024",quality:["low","medium","high"].includes(body.quality)?body.quality:"medium",n:1}),signal:AbortSignal.timeout(180000)});
   const d=await r.json();if(!r.ok)throw Error(d.error?.message||"API de imagem HTTP "+r.status);
   const item=d.data?.[0];if(!item?.b64_json)throw Error("O provedor não retornou a imagem em base64.");
   bytes=Buffer.from(item.b64_json,"base64");revisedPrompt=item.revised_prompt||"";
