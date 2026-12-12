@@ -83,7 +83,7 @@ async function imageGenerate(body,cfg,work){
  const model=String(body.model||cfg.imageModel||(provider==="nvidia-flux"?"black-forest-labs/flux-3-image-klein":"gpt-image-1"));
  let bytes,revisedPrompt="";
  if(provider==="nvidia-flux"){
-  const key=cfg.nvidiaApiKey||process.env.NVIDIA_API_KEY||"";if(!key)throw Error("Configure NVIDIA_API_KEY na Central de Integrações.");
+  const key=cfg.nvidiaApiKey||process.env.NVIDIA_API_KEY||"";if(!key)throw Error("Configure a chave da API de imagens NVIDIA (NVIDIA_API_KEY) na Central de Integrações.");
   const endpoint="https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein";
   const r=await fetch(endpoint,{method:"POST",headers:{authorization:"Bearer "+key,"content-type":"application/json",accept:"application/json"},body:JSON.stringify({prompt}),signal:AbortSignal.timeout(240000)});
   const type=r.headers.get("content-type")||"";
