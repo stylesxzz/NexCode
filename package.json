@@ -20,7 +20,7 @@
     "clean": "turbo run clean",
     "start:web": "node apps/agent/server.js",
     "dev:web": "node --watch apps/agent/server.js",
-    "check:web": "node --check apps/agent/server.js && node --check apps/agent/integrations.js && node --check apps/web/integrations.js && node --check apps/web/dashboard.js && node --check apps/web/pay.js && node --check apps/web/clients.js && node --check apps/agent/knowledge.js && node --check apps/agent/bookmarks.js && node --check apps/agent/creative-web.js && node --check apps/web/metaball-loader.js && node --check apps/web/app.js && node --check apps/web/creative.js",
+    "check:web": "node --check apps/agent/server.js && node --check apps/agent/integrations.js && node --check apps/web/integrations.js && node --check apps/web/dashboard.js && node --check apps/web/dashboard.js && node --check apps/web/clients.js && node --check apps/web/pay.js && node --check apps/web/clients.js && node --check apps/agent/knowledge.js && node --check apps/agent/bookmarks.js && node --check apps/agent/creative-web.js && node --check apps/web/metaball-loader.js && node --check apps/web/app.js && node --check apps/web/creative.js",
     "start:whatsapp": "node apps/whatsapp/cli.js",
     "check:whatsapp": "node --check apps/whatsapp/cli.js && node --check apps/agent/server.js",
     "check:dashboard": "node --check apps/web/dashboard.js"
