@@ -18,7 +18,7 @@ const cf=join(HOME,"config.json"),mf=join(HOME,"memory.json"),sd=join(HOME,"skil
 await mkdir(sd,{recursive:true,mode:0o700});
 const read=async(p,d)=>{try{return JSON.parse(await readFile(p,"utf8"))}catch{return d}};
 const cfg=await read(cf,{baseUrl:"https://api.openai.com/v1",model:"",apiKey:"",autonomy:false,mcp:[],models:[]});
-cfg.mcp??=[];cfg.models??=[];cfg.roleModels??={};cfg.publicUrl??=process.env.NEXCODE_PUBLIC_URL||"";cfg.ownerPhone??="";delete cfg.audioModel;delete cfg.audioAccessStatus;const HOST=process.env.NEXCODE_HOST||(cfg.publicUrl?"0.0.0.0":"127.0.0.1");
+cfg.mcp??=[];cfg.models??=[];cfg.roleModels??={};cfg.publicUrl??=process.env.NEXCODE_PUBLIC_URL||"";cfg.ownerPhone??="";cfg.setupComplete??=!!cfg.dashboardPasswordHash;delete cfg.audioModel;delete cfg.audioAccessStatus;const HOST=process.env.NEXCODE_HOST||(cfg.publicUrl?"0.0.0.0":"127.0.0.1");
 const roleProfiles=[{id:"role-kimi-k31-pro",name:"Kimi K3.1 Pro — Cérebro",baseUrl:"https://integrate.api.nvidia.com/v1",model:"moonshotai/kimi-k3.1-pro",kind:"remote",role:"brain"},{id:"role-glm-53-flash",name:"GLM 5.3 Flash — Executor de desenvolvimento",baseUrl:"https://integrate.api.nvidia.com/v1",model:"z-ai/glm-5.3-flash",kind:"remote",role:"development"},{id:"role-nemotron-3-ultra",name:"Nemotron 3 Ultra 550B — Arquiteto e revisor",baseUrl:"https://integrate.api.nvidia.com/v1",model:"nvidia/nemotron-3-ultra-550b-a55b",kind:"remote",role:"development-review"},{id:"role-nemotron-35-super",name:"Nemotron 3.5 Super VL 120B — Engenharia e qualidade",baseUrl:"https://integrate.api.nvidia.com/v1",model:"nvidia/nemotron-3.5-super-vl-120b-a12b",kind:"remote",role:"development-review"}];
 for(const profile of roleProfiles){const existing=cfg.models.find(x=>x.id===profile.id);if(existing)Object.assign(existing,profile);else cfg.models.push(profile);}
 cfg.roleModels.brain??="role-kimi-k31-pro";cfg.roleModels.development??="role-glm-53-flash";
@@ -342,17 +342,23 @@ async function agent(msgs,emit){
 const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"http://localhost");
  if(u.pathname==="/oauth/callback"){const state=u.searchParams.get("state"),pending=oauthPending.get(state);if(!pending)return send(res,400,{error:"Estado OAuth inválido ou expirado."});oauthPending.delete(state);if(u.searchParams.get("error"))return send(res,400,{error:u.searchParams.get("error_description")||u.searchParams.get("error")});const serverCfg=cfg.mcp.find(x=>x.name===pending.name);const tokenData=await jsonFetch(pending.metadata.token_endpoint,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",code:u.searchParams.get("code"),redirect_uri:"http://127.0.0.1:"+PORT+"/oauth/callback",client_id:pending.client.client_id,code_verifier:pending.verifier})});serverCfg.oauthClient=pending.client;serverCfg.accessToken=tokenData.access_token;serverCfg.refreshToken=tokenData.refresh_token||"";await save();const mcp={...serverCfg};const tools=await connectMcp(mcp);serverCfg.status="connected";await save();res.writeHead(200,{"content-type":"text/html; charset=utf-8"});return res.end("<h2>Conta autorizada. MCP conectado ao NEXCODE.</h2><p>Você pode fechar esta aba e voltar ao agente.</p><script>setTimeout(()=>window.close(),1200)</script>")}
 
- if(u.pathname==="/api/auth/status"&&req.method==="GET")return send(res,200,{setupRequired:!cfg.dashboardPasswordHash,authenticated:isDashboardAuthenticated(req),ownerPhone:isDashboardAuthenticated(req)?cfg.ownerPhone||"":""});
+ if(u.pathname==="/api/auth/status"&&req.method==="GET"){const local=isLoopbackRequest(req),needsPassword=!!cfg.setupComplete&&!cfg.dashboardPasswordHash;return send(res,200,{setupRequired:!cfg.setupComplete,needsPassword,authenticated:isDashboardAuthenticated(req),ownerPhone:isDashboardAuthenticated(req)||local?cfg.ownerPhone||"":undefined,whatsapp:local&&needsPassword?{status:whatsappRuntime.status,phone:whatsappRuntime.phone,ownerMatches:whatsappRuntime.ownerMatches,qrDataUrl:whatsappRuntime.qrDataUrl}:undefined})}
  if(u.pathname==="/api/auth/setup"&&req.method==="POST"){
   if(!isLoopbackRequest(req))return send(res,403,{error:"A configuração inicial só pode ser feita localmente no computador que executa a NexCode."});
-  if(cfg.dashboardPasswordHash)return send(res,409,{error:"A NexCode já foi configurada. Entre com sua senha."});
-  const b=await body(req),password=String(b.password||""),ownerPhone=String(b.ownerPhone||"").replace(/\D/g,""),nvidiaKey=String(b.nvidiaApiKey||"").trim(),publicUrl=validatePublicUrl(b.publicUrl);
-  if(password.length<12)return send(res,400,{error:"Crie uma senha com pelo menos 12 caracteres."});
+  if(cfg.setupComplete||cfg.dashboardPasswordHash)return send(res,409,{error:"A NexCode já tem a configuração inicial concluída."});
+  const b=await body(req),ownerPhone=String(b.ownerPhone||"").replace(/\D/g,""),nvidiaKey=String(b.nvidiaApiKey||"").trim(),publicUrl=validatePublicUrl(b.publicUrl);
   if(ownerPhone.length<10||ownerPhone.length>15)return send(res,400,{error:"Informe o número WhatsApp do proprietário com código do país."});
   if(!nvidiaKey)return send(res,400,{error:"Informe sua chave da API NVIDIA para concluir a configuração inicial."});
-  const salt=randomBytes(16).toString("hex");cfg.dashboardPasswordSalt=salt;cfg.dashboardPasswordHash=scryptSync(password,Buffer.from(salt,"hex"),64).toString("hex");cfg.ownerPhone=ownerPhone;cfg.nvidiaApiKey=nvidiaKey;cfg.publicUrl=publicUrl;
+  cfg.setupComplete=true;cfg.ownerPhone=ownerPhone;cfg.nvidiaApiKey=nvidiaKey;cfg.publicUrl=publicUrl;
   if(whatsappRuntime.phone){whatsappRuntime.ownerMatches=whatsappRuntime.phone===ownerPhone;whatsappRuntime.status=whatsappRuntime.ownerMatches?"connected":"owner-mismatch"}
-  await save();issueDashboardSession(req,res);return send(res,201,{ok:true,authenticated:true,restartRequired:!!publicUrl});
+  await save();return send(res,201,{ok:true,setupComplete:true,whatsappStatus:whatsappRuntime.status,restartRequired:!!publicUrl});
+ }
+ if(u.pathname==="/api/auth/create-password"&&req.method==="POST"){
+  if(!isLoopbackRequest(req))return send(res,403,{error:"A criação da senha inicial só pode ser feita localmente."});
+  if(!cfg.setupComplete||cfg.dashboardPasswordHash)return send(res,409,{error:"Conclua a configuração inicial antes de criar a senha."});
+  if(whatsappRuntime.status!=="connected"||whatsappRuntime.ownerMatches!==true)return send(res,403,{error:"Conecte e valide primeiro o número WhatsApp do proprietário."});
+  const b=await body(req),password=String(b.password||"");if(password.length<12)return send(res,400,{error:"Crie uma senha com pelo menos 12 caracteres."});
+  const salt=randomBytes(16).toString("hex");cfg.dashboardPasswordSalt=salt;cfg.dashboardPasswordHash=scryptSync(password,Buffer.from(salt,"hex"),64).toString("hex");await save();issueDashboardSession(req,res);return send(res,201,{ok:true,authenticated:true});
  }
  if(u.pathname==="/api/auth/login"&&req.method==="POST"){
   if(!cfg.dashboardPasswordHash)return send(res,409,{error:"Configure a senha inicial primeiro."});
@@ -366,7 +372,7 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
  if(u.pathname.startsWith("/pay/")&&req.method==="GET"){const page=await readFile(join(WEB,"pay.html"));res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(page);return}
  if(u.pathname.startsWith("/public/pay/")&&req.method==="GET"){const id=decodeURIComponent(u.pathname.split("/").pop()),p=await getHodleDeposit({settings:cfg.hodle||{},externalId:id});return send(res,200,{externalId:p.externalId,status:p.status,asset:p.asset,network:p.network,valueInBrl:p.valueInBrl,qrCode:p.qrCode,expiresAt:p.expiresAt,transactionHash:p.transactionHash,confirmedAt:p.confirmedAt})}
  const internalAgentAuth=paired&&eq(req.headers.authorization?.replace(/^Bearer /,""),token);
- if(u.pathname.startsWith("/api/")&&!["/api/auth/status","/api/auth/setup","/api/auth/login","/api/auth/logout"].includes(u.pathname)&&!internalAgentAuth&&!isDashboardAuthenticated(req))return send(res,401,{error:"Sessão expirada. Entre novamente no painel."});
+ if(u.pathname.startsWith("/api/")&&!["/api/auth/status","/api/auth/setup","/api/auth/create-password","/api/auth/login","/api/auth/logout"].includes(u.pathname)&&!internalAgentAuth&&!isDashboardAuthenticated(req))return send(res,401,{error:"Sessão expirada. Entre novamente no painel."});
 
  if(u.pathname==="/api/dashboard/settings"&&req.method==="POST"){const b=await body(req);if("publicUrl" in b)cfg.publicUrl=validatePublicUrl(b.publicUrl);if("ownerPhone" in b){const phone=String(b.ownerPhone||"").replace(/\D/g,"");if(phone.length<10||phone.length>15)throw Error("Número do proprietário inválido.");cfg.ownerPhone=phone;}await save();const restartRequired=(!!cfg.publicUrl&&HOST!=="0.0.0.0")||(!cfg.publicUrl&&HOST==="0.0.0.0");return send(res,200,{ok:true,restartRequired,publicUrl:cfg.publicUrl||"",ownerPhone:cfg.ownerPhone||""})}
  if(u.pathname==="/api/whatsapp/state"&&req.method==="GET"){if(!internalAgentAuth)return send(res,403,{error:"Somente o gateway interno pode consultar o estado WhatsApp."});return send(res,200,{...whatsappRuntime})}
