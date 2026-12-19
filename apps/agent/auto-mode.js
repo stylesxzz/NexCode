@@ -359,6 +359,10 @@ export function createAutoModeStore({
     createContract(input, actor = "owner") {
       const client = db.prepare("SELECT * FROM clients WHERE id=?").get(String(input.clientId || ""));
       if (!client) throw new Error("Cliente não encontrado.");
+      const billingChannels = parseJson(client.billing_channels_json);
+      if (!client.billing_consent || !billingChannels.length) throw new Error("O cliente precisa autorizar explicitamente um canal de cobrança antes de ativar o contrato.");
+      if (billingChannels.includes("email") && !client.email) throw new Error("O cliente autorizou e-mail, mas não há endereço cadastrado.");
+      if (billingChannels.includes("whatsapp") && !client.phone) throw new Error("O cliente autorizou WhatsApp, mas não há telefone cadastrado.");
       if (input.accepted !== true || !input.acceptedAt) throw new Error("Contrato só pode ser ativado após aceite explícito e registrado.");
       const amount = Number(input.amountCents);
       const period = Math.max(1, Math.min(366, Number(input.billingPeriodDays) || 30));
