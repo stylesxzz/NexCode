@@ -362,7 +362,7 @@ O Auto Mode possui controle independente da conversa normal:
 - Começa desligado; `/auto on` ativa a prospecção e `/auto off` interrompe novas prospecções.
 - A página privada `/auto-mode.html` mostra leads, clientes, contratos, faturas, tarefas, aprovações e auditoria.
 - A base persistente usa SQLite e mantém fila de jobs, tentativas, limites e registros de auditoria.
-- O cadastro de contratos exige aceite explícito e consentimento do cliente para os canais de cobrança. O cliente pode responder `SAIR` no WhatsApp para cancelar lembretes sem obter acesso ao agente.
+- O cadastro de contratos exige aceite explícito e consentimento do cliente para os canais de cobrança. O cliente pode responder `SAIR` no WhatsApp para cancelar apenas os lembretes por WhatsApp; o consentimento de e-mail permanece separado.
 - **Cobranças de contratos ativos não dependem de `/auto on`**. Desligar a prospecção não interrompe lembretes e renovações já contratados.
 - A descoberta de leads usa Google Places quando uma chave válida é cadastrada no painel. Números públicos não são tratados como consentimento.
 - O contato comercial autônomo, negociação, envio de propostas e fechamento ainda não estão habilitados nesta etapa. O Auto Mode não deve contatar leads automaticamente.
