@@ -389,6 +389,7 @@ export function createOutreachHandler({ store, env = process.env, fetchImpl = fe
     if (lead.contact_permission === "opted_out" || lead.opt_out_at) return { leadId, skipped: "opted_out" };
     if (!["consented", "documented_legitimate_interest"].includes(lead.contact_permission) || !lead.contact_permission_evidence) return { leadId, skipped: "permission_missing" };
     if (channel === "email" && !lead.contact_email) throw new Error("Lead sem e-mail cadastrado.");
+    if (channel === "email" && !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(String(recipient || ""))) throw new Error("O destinatário de e-mail precisa ser um único endereço válido.");
     if (channel === "whatsapp" && !lead.contact_phone) throw new Error("Lead sem telefone cadastrado.");
     const expectedRecipient = channel === "email" ? lead.contact_email : lead.contact_phone;
     if (!recipient || String(recipient) !== String(expectedRecipient)) return { leadId, skipped: "recipient_changed" };
