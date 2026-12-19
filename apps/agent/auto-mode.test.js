@@ -54,7 +54,7 @@ describe("persistent Auto Mode", () => {
 
   it("requires explicit contract acceptance", () => {
     const store = makeStore();
-    const client = store.createClient({ name: "Cliente", email: "cliente@example.com" });
+    const client = store.createClient({ name: "Cliente", email: "cliente@example.com", billingConsent: true, billingChannels: ["email"] });
     expect(() => store.createContract({
       clientId: client.id,
       description: "Plano mensal",
