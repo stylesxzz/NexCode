@@ -672,7 +672,7 @@ export async function handleAutoCommand(store, text) {
       "Contratos ativos: " + status.activeContracts,
       "Aprovações pendentes: " + status.pendingApprovals,
       "Fila: " + Object.entries(status.jobs).map(([name, count]) => name + "=" + count).join(", "),
-      "Vendas automáticas prontas: " + (status.autonomousSalesReady ? "sim" : "não — faltam conectores de prospecção e envio"),
+      "Envio comercial: " + (status.outreachHandlerConfigured ? "conector pronto; cada contato exige aprovação do proprietário" : "não configurado"),
       "Cobrança independente: ativa no agendador; envio depende do conector de cobrança configurado."
     ].join("\n");
   }
