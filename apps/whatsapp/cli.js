@@ -572,7 +572,7 @@ sock.ev.on("messages.upsert", async ({ messages, type }) => {
         const phone = jid.split("@")[0].split(":")[0].replace(/\D/g, "");
         try {
           const result = await agentApi("/api/auto/consent/withdraw", "POST", { phone });
-          await sendText(sock, jid, result.updated ? "Cancelamento confirmado. Você não receberá novos lembretes de cobrança pelo WhatsApp." : "Não há lembretes de cobrança ativos para este número.");
+          await sendText(sock, jid, result.updated ? "Cancelamento confirmado. Você não receberá novos lembretes de cobrança pelo WhatsApp. O consentimento de e-mail, se existir, permanece separado." : "Não há lembretes de cobrança ativos para este número.");
         } catch (error) {
           log("Falha ao registrar opt-out de cobrança: " + error.message);
           await sendText(sock, jid, "Não consegui registrar o cancelamento agora. Tente novamente mais tarde.");
