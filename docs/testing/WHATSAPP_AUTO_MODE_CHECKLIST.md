@@ -53,7 +53,11 @@ Esta lista é para a primeira execução em um computador ou celular servidor. N
 - [ ] Deixar `/auto off` e confirmar que não há novas prospecções.
 - [ ] Manter um contrato ativo com vencimento de teste e confirmar que o lembrete de cobrança continua agendado.
 - [ ] Ligar `/auto on` e confirmar que a descoberta de leads funciona apenas com Google Places configurado.
-- [ ] Confirmar que leads descobertos não recebem mensagens automáticas nesta versão.
+- [ ] Confirmar que leads descobertos começam com permissão desconhecida e não recebem mensagens.
+- [ ] Registrar evidência de permissão em um lead de teste e solicitar aprovação do primeiro contato.
+- [ ] Confirmar que nenhuma mensagem sai antes da aprovação e que o conteúdo exibido na fila corresponde ao texto enviado.
+- [ ] Responder `SAIR` pelo WhatsApp e confirmar opt-out tanto em lead quanto em cliente.
+- [ ] Confirmar que o botão Bloquear contato impede novos envios para um lead.
 - [ ] Confirmar que ações sensíveis permanecem na fila de aprovações.
 
 ## Critério para produção
