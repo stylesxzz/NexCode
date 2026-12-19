@@ -41,6 +41,12 @@ export function createAsaasBillingHandler({ store, env = process.env, fetchImpl 
 
   async function ensureCustomer(client) {
     if (client.asaas_customer_id) return client.asaas_customer_id;
+    const existing = await asaas("/customers?offset=0&limit=10&externalReference=" + encodeURIComponent(client.client_id));
+    const match = (existing.data || []).find(item => item.externalReference === client.client_id);
+    if (match?.id) {
+      store.setAsaasCustomerId(client.client_id, match.id);
+      return match.id;
+    }
     const created = await asaas("/customers", {
       method: "POST",
       body: {
