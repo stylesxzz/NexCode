@@ -14,7 +14,7 @@
   async function load() {
     const target = $("svc-list"); if (!target) return;
     try {
-      currentItems = await api("/service-integrations");
+      const data = await api("/service-integrations"); currentItems = Array.isArray(data) ? data : (data.items || []);
       target.innerHTML = currentItems.length ? currentItems.map(item => `
         <article class="card" style="margin:12px 0;padding:14px">
           <strong>${escapeHtml(item.name)}</strong> <small>· ${escapeHtml(item.type)}</small>
