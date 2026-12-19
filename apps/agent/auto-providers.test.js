@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createAsaasBillingHandler, verifyAsaasPaymentEvent } from "./auto-providers.js";
+import { createAsaasBillingHandler, verifyAsaasPaymentEvent, createHodleBillingHandler, verifyHodlePaymentEvent } from "./auto-providers.js";
+import { createHmac } from "node:crypto";
 
 const response = (value, status = 200) => ({
   ok: status >= 200 && status < 300,
@@ -101,5 +102,82 @@ describe("Asaas and billing provider adapters", () => {
       store: { hasProviderEvent: () => false },
       fetchImpl: async () => { throw new Error("Fetch must not run"); }
     })).rejects.toThrow(/Token do webhook Asaas inválido/);
+  });
+});
+
+
+describe("Hodle-first recurring billing", () => {
+  it("creates an idempotent Hodle Pix deposit and sends a consented email reminder", async () => {
+    const calls = [], stored = {};
+    const invoice = {
+      id: "invoice-456", status: "scheduled", due_at: "2026-12-22T12:00:00.000Z",
+      amount_cents: 10000, client_id: "client-456", client_name: "Cliente NexCode",
+      client_email: "cliente@example.com", client_phone: null, client_status: "active",
+      billing_consent: true, billing_channels: ["email"], contract_description: "Suporte mensal",
+      provider_reference: null, pix_payload: null
+    };
+    const store = {
+      getInvoiceContext: () => invoice,
+      setInvoicePaymentData: (id, data) => { Object.assign(invoice, { provider_reference: data.providerReference, pix_payload: data.pixPayload, payment_url: data.paymentUrl }); stored.payment = data; },
+      claimBillingDelivery: () => ({ claimed: true, sent: false }),
+      finishBillingDelivery: (_id, channel, data) => { stored.delivery = { channel, ...data }; },
+      isBillingDeliverySent: () => false
+    };
+    const handler = createHodleBillingHandler({
+      store,
+      settings: {
+        apiKey: "hodle_sandbox_key", environment: "sandbox", walletAddress: "0x1111111111111111111111111111111111111111",
+        asset: "USDT", network: "polygon", counterpartyName: "Titular da carteira",
+        counterpartyCountry: "BR", walletReason: "Purchase of digital assets for my own wallet",
+        thirdPartyDepositsEnabled: true
+      },
+      env: { RESEND_API_KEY: "resend-key", NEXCODE_EMAIL_FROM: "NexCode <billing@example.com>" },
+      fetchImpl: async (url, options = {}) => {
+        calls.push({ url: String(url), method: options.method || "GET", body: options.body ? JSON.parse(options.body) : null });
+        if (String(url) === "https://sandbox-api.hodle.com.br/api/deposit/asset") {
+          return response({ success: true, externalId: "nexcode-invoice-456", qrCode: "000201PIX-TEST", expiresAt: "2026-12-22T12:30:00.000Z" });
+        }
+        if (String(url) === "https://api.resend.com/emails") return response({ id: "email-hodle-456" });
+        throw new Error("Unexpected URL: " + url);
+      }
+    });
+    const result = await handler({ invoiceId: invoice.id });
+    expect(result).toMatchObject({ provider: "hodle", providerReference: "nexcode-invoice-456", deliveredChannels: 1 });
+    expect(calls[0].body).toMatchObject({ value: 10000, asset: "USDT", network: "polygon", externalId: "nexcode-invoice-456" });
+    expect(stored.payment.pixPayload).toBe("000201PIX-TEST");
+    expect(stored.delivery.providerMessageId).toBe("email-hodle-456");
+  });
+
+  it("blocks third-party invoices until Hodle explicitly enables third-party Pix", async () => {
+    const handler = createHodleBillingHandler({
+      store: { getInvoiceContext: () => ({ id: "invoice-1", amount_cents: 10000, status: "scheduled", billing_consent: true, billing_channels: ["email"], client_status: "active" }) },
+      settings: { apiKey: "hodle_key", thirdPartyDepositsEnabled: false }
+    });
+    await expect(handler({ invoiceId: "invoice-1" })).rejects.toThrow(/habilitar depósitos Pix de terceiros/);
+  });
+
+  it("marks an invoice paid only after a signed Hodle success webhook and API confirmation", async () => {
+    const rawBody = JSON.stringify({ event: "DEPOSIT_ASSET_SUCCESS", data: { eventId: "evt-hodle-1", externalId: "nexcode-invoice-789" } });
+    const timestamp = String(Math.floor(Date.now() / 1000)), secret = "a".repeat(64);
+    const signature = createHmac("sha256", secret).update(timestamp + "." + rawBody).digest("hex");
+    const recorded = [];
+    const store = {
+      hasProviderEvent: () => false,
+      getInvoiceByProviderReference: () => ({ id: "invoice-789", amount_cents: 10000 }),
+      recordVerifiedPayment: value => recorded.push(["payment", value]),
+      recordProviderEvent: (...args) => recorded.push(["event", ...args])
+    };
+    const result = await verifyHodlePaymentEvent({
+      rawBody, signature, timestamp, secret,
+      settings: { apiKey: "hodle_key", environment: "sandbox" },
+      store,
+      fetchImpl: async url => {
+        expect(String(url)).toBe("https://sandbox-api.hodle.com.br/api/deposit/asset/nexcode-invoice-789");
+        return response({ success: true, data: { externalId: "nexcode-invoice-789", status: "COMPLETED", valueInBrl: "100.00" } });
+      }
+    });
+    expect(result).toMatchObject({ verified: true, eventType: "DEPOSIT_ASSET_SUCCESS", invoiceId: "invoice-789" });
+    expect(recorded[0][1]).toMatchObject({ invoiceId: "invoice-789", amountCents: 10000, verified: true });
+    expect(recorded[1]).toEqual(["event", "hodle", "evt-hodle-1", "DEPOSIT_ASSET_SUCCESS", "nexcode-invoice-789"]);
   });
 });
