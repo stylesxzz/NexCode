@@ -387,7 +387,7 @@ export function createAutoModeStore({
     createClient(input, actor = "owner") {
       const name = String(input.name || "").trim();
       const email = String(input.email || "").trim();
-      const phone = String(input.phone || "").trim();
+      const phone = String(input.phone || "").replace(/\D/g, "");
       if (!name || (!email && !phone)) throw new Error("Informe nome e pelo menos e-mail ou telefone.");
       const channels = Array.isArray(input.billingChannels) ? [...new Set(input.billingChannels.filter(x => ["email", "whatsapp"].includes(x)))] : [];
       const consent = input.billingConsent === true;
@@ -401,9 +401,11 @@ export function createAutoModeStore({
     withdrawBillingConsent(phone, actor = "whatsapp-client") {
       const normalized = String(phone || "").replace(/\D/g, "");
       if (!normalized) throw new Error("Telefone inválido para cancelar lembretes.");
-      const result = db.prepare("UPDATE clients SET billing_consent=0, billing_channels_json='[]', updated_at=? WHERE phone=?").run(isoNow(), normalized);
-      if (result.changes) audit(actor, "client.billing_consent_withdrawn", "client", normalized, { updated: result.changes });
-      return { updated: result.changes, phone: normalized };
+      const matches = db.prepare("SELECT id, phone FROM clients").all().filter(client => String(client.phone || "").replace(/\D/g, "") === normalized);
+      const update = db.prepare("UPDATE clients SET billing_consent=0, billing_channels_json='[]', updated_at=? WHERE id=?");
+      for (const client of matches) update.run(isoNow(), client.id);
+      if (matches.length) audit(actor, "client.billing_consent_withdrawn", "client", normalized, { updated: matches.length });
+      return { updated: matches.length, phone: normalized };
     },
     listClients({ limit = 50 } = {}) {
       const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
