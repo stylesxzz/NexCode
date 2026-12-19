@@ -333,7 +333,7 @@ sock.ev.on("connection.update", update => {
   if (connection === "open") {
     const phone=String(sock.user?.id||"").split("@")[0].split(":")[0].replace(/\\D/g,"");
     log("WhatsApp conectado. Validando o número do proprietário…");
-    void agentApi("/api/whatsapp/state","POST",{status:"connected",phone}).then(result=>{ownerAllowed=result.ownerMatches===true;if(ownerAllowed)log("Número do proprietário confirmado. Modo privado ativo; clientes não têm acesso ao agente.");setTimeout(()=>runRenewalReminders(sock).catch(error=>log("Scheduler: "+error.message)),5000).unref();else log("ATENÇÃO: o número conectado não corresponde ao número do proprietário configurado; as mensagens do agente serão bloqueadas.");}).catch(error=>{ownerAllowed=false;log("Falha ao validar o número proprietário: "+error.message)});
+    void agentApi("/api/whatsapp/state","POST",{status:"connected",phone}).then(result=>{ownerAllowed=result.ownerMatches===true;if(ownerAllowed){log("Número do proprietário confirmado. Modo privado ativo; clientes não têm acesso ao agente.");setTimeout(()=>runRenewalReminders(sock).catch(error=>log("Scheduler: "+error.message)),5000).unref()}else log("ATENÇÃO: o número conectado não corresponde ao número do proprietário configurado; as mensagens do agente serão bloqueadas.");}).catch(error=>{ownerAllowed=false;log("Falha ao validar o número proprietário: "+error.message)});
   }
   if (connection === "close" && !stopping) {
     ownerAllowed=false;
