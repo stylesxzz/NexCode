@@ -2,7 +2,7 @@
 
 Este inventário foi preparado para as decisões aprovadas: domínio pertence ao cliente; e-mail deve ser provisionado automaticamente quando possível e de forma assistida nos demais casos; ações sensíveis exigem aprovação do proprietário.
 
-> Estado do código em 19/12/2026: a base persistente de Auto Mode, fila, agendador, CRM mínimo, contratos, aprovações e APIs locais estão em `apps/agent/auto-mode.js` e `apps/agent/server.js`. Foi adicionado um adaptador opcional de cobrança Asaas Pix + envio Resend/WhatsApp Cloud em `apps/agent/auto-providers.js`, com webhook público autenticado em `/webhooks/asaas`. O adaptador só registra o worker quando `ASAAS_API_KEY` existe e só entrega em canais para os quais há configuração e consentimento. A integração precisa ser validada em Sandbox antes da produção. Prospecção, publicação de sites, DNS, e-mail corporativo, Canva, 3D e vídeo continuam dependentes dos adaptadores seguintes. A presença de variáveis no modelo não significa que o serviço já está conectado.
+> Estado do código em 19/12/2026: a base persistente de Auto Mode, fila, agendador, CRM mínimo, contratos, aprovações e APIs locais estão em `apps/agent/auto-mode.js` e `apps/agent/server.js`. Foi adicionado um adaptador opcional de cobrança Asaas Pix + envio Resend/WhatsApp Cloud em `apps/agent/auto-providers.js`, com webhook público autenticado em `/webhooks/asaas`. O adaptador só registra o worker quando `ASAAS_API_KEY` existe e só entrega em canais para os quais há configuração e consentimento. A integração precisa ser validada em Sandbox antes da produção. Também foi adicionada descoberta de leads via Google Places API (New), com auditoria PageSpeed opcional, deduplicação e limite diário. Leads são gravados com `contactPermission: unknown`; isso NÃO habilita contato automático. Prospecção já pode descobrir empresas, mas envio comercial, publicação de sites, DNS, e-mail corporativo, Canva, 3D e vídeo continuam dependendo dos adaptadores seguintes. A presença de variáveis no modelo não significa que o serviço já está conectado.
 
 ## 1. Stack mínima recomendada
 
@@ -33,7 +33,7 @@ Este inventário foi preparado para as decisões aprovadas: domínio pertence ao
 - **NVIDIA Image Generation:** pode permanecer como primeira opção para geração de imagens quando o endpoint e o modelo estiverem liberados à conta.
 
 ### Prospecção e inteligência comercial
-- **Google Places API (New), Text Search:** pesquisa de negócios por categoria e localidade. Respeitar políticas de uso, campos retornados, atribuição e limites da plataforma.
+- **Google Places API (New), Text Search:** integração de descoberta implementada em `apps/agent/auto-prospecting.js`. Recebe consultas separadas por `;` em `NEXCODE_AUTO_PROSPECT_QUERIES`, cria leads deduplicados e limita novos cadastros por dia. O campo de telefone público é apenas referência; cada lead fica com permissão de contato `unknown`. PageSpeed Insights pode auditar até o limite configurado por `NEXCODE_AUTO_PROSPECT_AUDIT_LIMIT` quando `PAGESPEED_API_KEY` estiver disponível. Respeitar políticas, atribuição, limites e retenção do Google.
 - **Tavily Search API ou Brave Search API:** encontrar páginas públicas, referências e notícias empresariais. São fontes auxiliares; o CRM deve guardar URL, horário da coleta e motivo da qualificação.
 - **PageSpeed Insights API / Lighthouse:** auditar desempenho, SEO técnico e acessibilidade básica de sites.
 - **HubSpot CRM API (opcional):** sincronizar contatos, empresas e negócios se o CRM interno deixar de ser suficiente.
@@ -93,14 +93,14 @@ Copie o modelo `.env.auto.example` para o ambiente privado de execução. Não c
 - `RESEND_API_KEY`, `NEXCODE_EMAIL_FROM`: envio transacional de lembretes (já usados pelo adaptador).
 - `WHATSAPP_CLOUD_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_GRAPH_API_VERSION`, `WHATSAPP_TEMPLATE_BILLING`, `WHATSAPP_TEMPLATE_LANGUAGE`: WhatsApp oficial; o adapter de lembretes usa as credenciais e o template.
 - `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`: DNS, Pages, Workers e R2.
-- `GOOGLE_MAPS_API_KEY`, `TAVILY_API_KEY` ou `BRAVE_SEARCH_API_KEY`: descoberta e pesquisa.
+- `GOOGLE_MAPS_API_KEY`, `NEXCODE_AUTO_PROSPECT_QUERIES`, `PAGESPEED_API_KEY`, `NEXCODE_AUTO_PROSPECT_AUDIT_LIMIT`, `TAVILY_API_KEY` ou `BRAVE_SEARCH_API_KEY`: descoberta e pesquisa. Places e PageSpeed estão ligados ao worker de qualificação; Tavily/Brave ainda não.
 - `CANVA_CLIENT_ID`, `CANVA_CLIENT_SECRET`, `CANVA_REDIRECT_URI`: OAuth Canva.
 - `MESHY_API_KEY`, `REPLICATE_API_TOKEN`: geração 3D e tarefas multimídia.
 - `GOOGLE_WORKSPACE_ADMIN_EMAIL`, credenciais OAuth/service account e delegação de domínio: provisionamento de e-mail corporativo.
 - `HUBSPOT_PRIVATE_APP_TOKEN`: CRM externo opcional.
 - `NEXCODE_AUTO_DAILY_LEAD_LIMIT`, `NEXCODE_AUTO_DAILY_MESSAGE_LIMIT`, `NEXCODE_AUTO_MONTHLY_SPEND_LIMIT_BRL`: limites comerciais e orçamentários.
 
-O processo já usa `NEXCODE_AUTO_MODE_DB` e `NEXCODE_AUTO_MODE_INTERVAL_MS`. `ASAAS_API_KEY`, `ASAAS_BASE_URL`, `ASAAS_WEBHOOK_TOKEN`, `RESEND_API_KEY`, `NEXCODE_EMAIL_FROM`, `WHATSAPP_CLOUD_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_BILLING` e `WHATSAPP_TEMPLATE_LANGUAGE` já são lidos pelo adaptador de cobrança. As demais variáveis são requisitos de configuração para adaptadores ainda não conectados.
+O processo já usa `NEXCODE_AUTO_MODE_DB` e `NEXCODE_AUTO_MODE_INTERVAL_MS`. `GOOGLE_MAPS_API_KEY` com `NEXCODE_AUTO_PROSPECT_QUERIES` registra o worker de descoberta e inicia uma busca diária somente quando `/auto` estiver ligado; `PAGESPEED_API_KEY` habilita auditoria adicional. `ASAAS_API_KEY`, `ASAAS_BASE_URL`, `ASAAS_WEBHOOK_TOKEN`, `RESEND_API_KEY`, `NEXCODE_EMAIL_FROM`, `WHATSAPP_CLOUD_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_BILLING` e `WHATSAPP_TEMPLATE_LANGUAGE` já são lidos pelo adaptador de cobrança. As demais variáveis são requisitos de configuração para adaptadores ainda não conectados.
 
 ## 5. Ordem para conectar os provedores
 
