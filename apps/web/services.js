@@ -1,10 +1,11 @@
 (() => {
   const $ = (id) => document.getElementById(id);
-  const token = () => sessionStorage.getItem("nexcode-token") || "";
+  
   const api = async (path, method = "GET", data) => {
     const response = await fetch("/api" + path, {
       method,
-      headers: { "content-type": "application/json", authorization: "Bearer " + token() },
+      headers: { "content-type": "application/json" },
+      credentials: "same-origin",
       body: data ? JSON.stringify(data) : undefined
     });
     const result = await response.json();
@@ -18,7 +19,7 @@
     const target = $("svc-list");
     if (!target) return;
     try {
-      const items = await api("/integrations");
+      const items = await api("/service-integrations");
       target.innerHTML = items.length ? items.map((item) => `
         <article class="card" style="margin:12px 0;padding:14px">
           <strong>${escapeHtml(item.name)}</strong> <small>· ${escapeHtml(item.type)}</small>
@@ -53,7 +54,7 @@
     const button = event.target.closest("[data-remove-service]");
     if (!button) return;
     if (!confirm("Remover esta integração do NexCode?")) return;
-    try { await api("/integrations/" + encodeURIComponent(button.dataset.removeService), "DELETE"); await load(); }
+    try { await api("/service-integrations/" + encodeURIComponent(button.dataset.removeService), "DELETE"); await load(); }
     catch (error) { alert(error.message); }
   });
   document.querySelectorAll('[data-tab="services"]').forEach((button) => button.addEventListener("click", load));
