@@ -153,3 +153,23 @@ describe("billing consent controls", () => {
     store.close();
   });
 });
+
+
+describe("lead contact permission", () => {
+  it("requires evidence, allows owner update, and permanently blocks opt-out leads", () => {
+    const store = createAutoModeStore({ dbPath: ":memory:", intervalMs: 100000 });
+    const lead = store.createLead({ companyName: "Empresa de teste", sourceUrl: "https://example.com", opportunityReason: "Site desatualizado" });
+    expect(() => store.updateLeadContact(lead.id, { contactPermission: "consented" })).toThrow("evidência");
+    const updated = store.updateLeadContact(lead.id, {
+      contactName: "Contato", contactEmail: "contato@example.com", contactPhone: "+55 (62) 99999-0000",
+      contactPermission: "consented", contactPermissionEvidence: "Formulário de contato enviado em 2026-12-10."
+    });
+    expect(updated.contact_permission).toBe("consented");
+    expect(updated.contact_permission_evidence).toContain("Formulário");
+    const blocked = store.optOutLead(lead.id);
+    expect(blocked.contact_permission).toBe("opted_out");
+    expect(blocked.opt_out_at).toBeTruthy();
+    expect(() => store.updateLeadContact(lead.id, { contactPermission: "consented", contactPermissionEvidence: "Novo" })).toThrow("opt-out");
+    store.close();
+  });
+});
