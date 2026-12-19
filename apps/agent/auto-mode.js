@@ -372,7 +372,7 @@ export function createAutoModeStore({
           contact_phone, contact_permission, contact_permission_evidence, status, notes, created_at, updated_at, dedupe_key)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?)`).run(
           id, name.slice(0, 180), website || null, parsed.toString(), reason.slice(0, 1000),
-          input.contactName || null, input.contactEmail || null, input.contactPhone || null,
+          String(input.contactName || "").trim().slice(0, 180) || null, String(input.contactEmail || "").trim().slice(0, 254) || null, String(input.contactPhone || "").replace(/\D/g, "").slice(0, 20) || null,
           permission, permissionEvidence || null, String(input.notes || "").slice(0, 2000), now, now, dedupeKey
         );
       } catch (error) { if (String(error.message).includes("UNIQUE")) throw new Error("Lead duplicado: domínio ou identificador já cadastrado."); throw error; }
