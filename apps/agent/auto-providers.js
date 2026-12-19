@@ -1,3 +1,5 @@
+import { timingSafeEqual } from "node:crypto";
+
 const day = value => new Date(value).toISOString().slice(0, 10);
 const money = cents => (Number(cents) / 100).toFixed(2);
 const safeText = value => String(value ?? "").replace(/[\u0000-\u001f<>]/g, " ").trim().slice(0, 1000);
@@ -201,7 +203,7 @@ export async function verifyAsaasPaymentEvent({ event, webhookToken, apiKey, bas
   if (!store || !webhookToken || !apiKey) throw new Error("Webhook Asaas não está configurado.");
   const received = String(event?.__authToken || "");
   const a = Buffer.from(received), b = Buffer.from(String(webhookToken));
-  if (!a.length || a.length !== b.length || !a.equals(b)) throw Object.assign(new Error("Token do webhook Asaas inválido."), { statusCode: 401 });
+  if (!a.length || a.length !== b.length || !timingSafeEqual(a, b)) throw Object.assign(new Error("Token do webhook Asaas inválido."), { statusCode: 401 });
   const eventId = String(event?.id || "");
   const eventType = String(event?.event || "");
   const paymentId = String(event?.payment?.id || "");
