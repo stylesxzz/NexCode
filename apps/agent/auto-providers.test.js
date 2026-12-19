@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createAsaasBillingHandler, verifyAsaasPaymentEvent, createHodleBillingHandler, verifyHodlePaymentEvent } from "./auto-providers.js";
+import { createAsaasBillingHandler, verifyAsaasPaymentEvent, createHodleBillingHandler, createOutreachHandler, verifyHodlePaymentEvent } from "./auto-providers.js";
 import { createHmac } from "node:crypto";
 
 const response = (value, status = 200) => ({
