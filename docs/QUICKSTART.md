@@ -104,3 +104,36 @@ The original checkout is not edited by these tools. The agent never merges autom
 - Dependency installation and command execution require approval.
 - Approved commands run on the host under the current user's privileges; use a disposable VM/container for untrusted code.
 - A dedicated sandbox, license scanner, secret scanner and dependency/SCA scanner are not yet included.
+
+
+## Auto Mode and client delivery
+
+The Web server exposes the private owner dashboard and the commercial Auto Mode page. Start the WhatsApp Edition when you need the QR pairing flow and the owner-only WhatsApp gateway:
+
+```bash
+pnpm install --frozen-lockfile
+npm install --prefix apps/whatsapp
+pnpm start:whatsapp
+```
+
+After pairing, open the dashboard, configure provider credentials under **APIs and services**, and review the Auto Mode page. The command `/auto on` enables lead discovery; `/auto off` stops new prospecting. Manual owner requests remain available when prospecting is off. Billing reminders for active contracts are independent of that switch.
+
+### Client delivery connectors
+
+- **Google Places:** lead discovery. A public phone number is not marketing consent.
+- **Vercel:** publish a generated static site after owner approval.
+- **Cloudflare:** create DNS records only inside the client's delegated zone, after approval.
+- **cPanel + Resend:** create a mailbox and deliver its initial password only after approval. The client must change it immediately.
+- **Meshy:** submit text-to-3D jobs and retrieve GLB/FBX/OBJ links. Generation can consume provider credits.
+
+The customer remains the domain owner. Do not request the registrar's primary password. Add each API token in the private panel, never in Git, README files, WhatsApp messages or logs.
+
+### Fulfillment validation
+
+```bash
+pnpm check:fulfillment
+```
+
+This checks syntax and runs focused tests for site generation, Vercel payloads, Cloudflare zone restrictions, Meshy task handling and approval-gated jobs. It does not validate real provider accounts, live DNS propagation, production payments, WhatsApp QR pairing or public HTTPS. Those require controlled tests with the owner's authorized accounts.
+
+See [business fulfillment operations](operations/BUSINESS_FULFILLMENT.md), [connector inventory](integrations/AUTO_MODE_CONNECTORS.md) and [Auto Mode architecture](architecture/AUTO_MODE.md).
