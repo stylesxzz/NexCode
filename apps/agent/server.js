@@ -40,6 +40,7 @@ cfg.mcp??=[];cfg.models??=[];cfg.integrations??=[];
 for(const item of cfg.integrations){
  if(item.secret&&typeof item.secret==="object")item.secret=decryptSecret(item.secret);
 }
+const needsSecretMigration=cfg.integrations.some(item=>typeof item.secret==="string"&&item.secret.length>0);
 
 let mem=await read(mf,{nodes:[],edges:[]}),token=randomBytes(32).toString("hex"),code=String(Math.floor(100000+Math.random()*900000)),paired=false;
 const mcpLive=new Map(),oauthPending=new Map(),mcpToolMap=new Map(),localRuntimes=new Map();
@@ -48,6 +49,7 @@ const save=()=>{
  const persisted={...cfg,integrations:cfg.integrations.map(item=>({...item,secret:item.secret?encryptSecret(item.secret):""}))};
  return writeFile(cf,JSON.stringify(persisted,null,2),{mode:0o600});
 },saveMem=()=>writeFile(mf,JSON.stringify(mem,null,2),{mode:0o600});
+if(needsSecretMigration)await save();
 const inside=(base,p)=>{const r=relative(base,p);return r===""||(!r.startsWith("..")&&!isAbsolute(r))};
 const eq=(a,b)=>{const x=Buffer.from(a||""),y=Buffer.from(b||"");return x.length===y.length&&timingSafeEqual(x,y)};
 const send=(res,s,o)=>{res.writeHead(s,{"content-type":"application/json","cache-control":"no-store"});res.end(JSON.stringify(o))};
