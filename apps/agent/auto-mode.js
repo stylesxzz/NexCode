@@ -213,6 +213,16 @@ export function createAutoModeStore({
     return publicRow(db.prepare("SELECT * FROM jobs WHERE id=?").get(id));
   };
 
+  const scheduleProspectingScan = () => {
+    const control = db.prepare("SELECT auto_enabled, paused, kill_switch FROM auto_control WHERE id=1").get();
+    if (!control?.auto_enabled || control.paused || control.kill_switch || !handlerMap.has("prospecting.scan")) return false;
+    const dateKey = new Date().toISOString().slice(0, 10);
+    const key = "prospecting-scan:" + dateKey;
+    if (db.prepare("SELECT 1 FROM jobs WHERE idempotency_key=?").get(key)) return false;
+    enqueueJob({ kind: "prospecting.scan", payload: { dateKey }, runAt: isoNow(), idempotencyKey: key, maxAttempts: 3 });
+    return true;
+  };
+
   const scheduleBillingReminders = () => {
     const now = Date.now();
     const horizon = now + 3 * dayMs;
@@ -297,6 +307,7 @@ export function createAutoModeStore({
     tickRunning = true;
     try {
       scheduleBillingReminders();
+      scheduleProspectingScan();
       expireApprovals();
       recoverExpiredLeases();
       await runJobs();
@@ -338,6 +349,7 @@ export function createAutoModeStore({
       db.prepare("UPDATE auto_control SET auto_enabled=?, paused=?, kill_switch=?, updated_at=? WHERE id=1")
         .run(Number(enabled), Number(paused), Number(kill), isoNow());
       audit(actor, "auto." + action, "auto_control", "1", { enabled, paused, killSwitch: kill });
+      if (action === "on" || action === "resume") scheduleProspectingScan();
       return this.getStatus();
     },
     createLead(input, actor = "owner") {
@@ -367,6 +379,10 @@ export function createAutoModeStore({
       return (status
         ? db.prepare("SELECT * FROM leads WHERE status=? ORDER BY created_at DESC LIMIT ?").all(status, safeLimit)
         : db.prepare("SELECT * FROM leads ORDER BY created_at DESC LIMIT ?").all(safeLimit)).map(publicRow);
+    },
+    countLeadsCreatedSince(isoDate) {
+      const result = db.prepare("SELECT COUNT(*) AS count FROM leads WHERE created_at>=?").get(dateIso(isoDate, "isoDate"));
+      return Number(result.count || 0);
     },
     createClient(input, actor = "owner") {
       const name = String(input.name || "").trim();
