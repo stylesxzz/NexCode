@@ -515,6 +515,10 @@ O NEXCODE está em desenvolvimento ativo. A tabela abaixo diferencia recursos ex
 
 A documentação é atualizada conforme as funcionalidades são implementadas. Se encontrar divergência entre o README e o comportamento real, abra uma issue com os passos para reproduzir.
 
+## Auto Mode e entrega comercial
+
+O painel Auto Mode inclui CRM, contratos, aprovações, geração de sites estáticos para clientes, publicação Vercel aprovada, DNS Cloudflare com escopo por zona, provisionamento cPanel + Resend aprovado e geração Meshy text-to-3D. Cobranças de contratos ativos continuam independentes do comando /auto. Consulte [guia de operação e integrações comerciais](docs/operations/BUSINESS_FULFILLMENT.md) e [inventário de conectores](docs/integrations/AUTO_MODE_CONNECTORS.md). Serviços externos exigem contas e credenciais próprias; ações sensíveis permanecem sujeitas à aprovação do proprietário.
+
 ## Roadmap
 
 1. Consolidar compatibilidade e experiência de instalação em Linux, macOS, Windows e Termux.
