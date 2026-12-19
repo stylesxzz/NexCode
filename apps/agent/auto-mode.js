@@ -561,6 +561,9 @@ export function createAutoModeStore({
         .run(isoNow(), isoNow(), kind);
       return true;
     },
+    removeHandler(kind) {
+      return handlerMap.delete(String(kind || ""));
+    },
     enqueueJob,
     scheduleBillingReminders,
     async runOnce() { await tick(); return this.getStatus(); },
