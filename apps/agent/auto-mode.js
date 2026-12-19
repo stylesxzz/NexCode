@@ -684,7 +684,7 @@ export async function handleAutoCommand(store, text) {
     return "Auto Mode ligado. " +
       (status.prospectingHandlerConfigured ? "A descoberta de leads está agendada. " : "A descoberta de leads ainda não está configurada. ") +
       "A operação completa de vendas ainda depende de: " + missing.join(" e ") +
-      ". Leads encontrados permanecem sem permissão de contato até a validação do canal. Cobranças de contratos ativos continuam independentes.";
+      ". Leads sem permissão documentada não serão contatados; todo primeiro contato exige aprovação individual. Cobranças de contratos ativos continuam independentes.";
   }
   return "Auto Mode: " + (status.enabled ? (status.paused ? "pausado" : "ligado") : "desligado") + (status.killSwitch ? " (kill switch ativo)" : "") + ". A cobrança recorrente permanece independente.";
 }
