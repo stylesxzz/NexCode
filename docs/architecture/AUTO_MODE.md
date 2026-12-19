@@ -1,6 +1,6 @@
-# NexCode Auto Mode — arquitetura e plano de implementação
+# NexCode Auto Mode — arquitetura e estado de implementação
 
-Status: proposta técnica aprovada para orientar a implementação. Este documento não afirma que os módulos descritos já estejam operacionais.
+Status em 19/12/2026: base comercial implementada na branch `feat/auto-business-fulfillment`. Este documento separa os fluxos existentes dos conectores que ainda exigem credenciais, autorização do cliente e validação externa. Consulte também o [guia de entrega comercial](../operations/BUSINESS_FULFILLMENT.md) e o [inventário de conectores](../integrations/AUTO_MODE_CONNECTORS.md).
 
 ## 1. Decisões de produto
 
@@ -121,7 +121,7 @@ Aprovação deve ser vinculada a uma ação específica, com resumo, valor, dest
 - O agente não pode inventar pagamento recebido, contrato aceito ou consentimento.
 - Limites de orçamento e volume são obrigatórios; se não estiverem configurados, o Auto Mode não inicia envios nem gastos.
 
-## 9. Plano de implementação incremental
+## 9. Plano de evolução incremental
 
 ### Fase 0 — fundação operacional
 - Escolher e integrar banco persistente e fila/scheduler.
@@ -164,6 +164,27 @@ Aprovação deve ser vinculada a uma ação específica, com resumo, valor, dest
 - Falha de provisionamento de e-mail resulta em fluxo assistido, nunca em falsa confirmação.
 - Sem limites e configuração mínima, `/auto on` é recusado com instruções do que falta.
 
-## 11. Estado atual do repositório
+## 11. Estado de implementação
 
-O monorepo já contém um pacote de workflows e um serviço experimental de automações, mas o serviço atual mantém workflows em memória e não fornece, por si só, scheduler/fila duráveis nem execução comercial contínua. A implementação deste plano deve integrar-se ao runtime existente sem presumir que o catálogo de integrações equivale a conectores funcionais. O gateway WhatsApp documenta cadastro e cobrança, mas esses fluxos precisam ser verificados e cobertos por testes antes de serem tratados como produção.
+### Disponível nesta branch
+- Comandos de controle `/auto status|on|off|pause|resume|stop|report` e operação manual quando a prospecção está desligada.
+- Persistência SQLite para CRM, leads, contratos, faturas, aprovações, jobs e auditoria.
+- Descoberta via Google Places com deduplicação e leads sem permissão de contato por padrão.
+- Primeiro contato sujeito a evidência de permissão/base legal, opt-out e aprovação individual.
+- Cobrança Hodle como provedor prioritário, com reconciliação por webhook; depende de KYC, autorização para depósitos de terceiros e credenciais.
+- Geração de sites estáticos responsivos e prévia local.
+- Publicação Vercel após aprovação individual.
+- DNS Cloudflare restrito à zona do cliente e após aprovação.
+- Provisionamento cPanel UAPI e entrega de senha inicial via Resend após aprovação.
+- Geração text-to-3D via Meshy com consulta de progresso.
+- Painel de configuração de APIs/serviços e documentação operacional.
+
+### Ainda depende de integração ou validação
+- Canva Connect OAuth/MCP e Google Workspace Admin SDK.
+- CMS, editor visual completo, loja virtual e gerador de sites multipágina.
+- Follow-ups comerciais, negociação e fechamento autônomos.
+- Testes reais de Vercel, Cloudflare, cPanel, Resend, Meshy e Hodle em contas autorizadas.
+- HTTPS público, proxy reverso, DNS, QR/reconexão WhatsApp e operação 24/7 no host de produção.
+- Observabilidade, alertas e testes de recuperação após falhas do host.
+
+A existência de um adaptador não significa que o provedor esteja conectado. Nenhuma operação externa deve ser considerada validada até que o proprietário cadastre credenciais no painel e conclua os testes em ambiente controlado.
