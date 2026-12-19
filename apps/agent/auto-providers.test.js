@@ -264,6 +264,9 @@ describe("approval-gated outreach", () => {
     expect(calls[0].body.email.pass).toBe("smtp-secret");
     expect(calls[1].body.to).toBe(lead.contact_phone);
     expect(finished).toHaveLength(2);
+    lead.contact_opt_out_channels = ["whatsapp"];
+    const blocked = await handler({ approvalId: "approval-3", leadId: lead.id, channel: "whatsapp", recipient: lead.contact_phone, message: "Outra mensagem" });
+    expect(blocked.skipped).toBe("channel_opted_out");
   });
 
   it("blocks a lead without documented permission or after opt-out", async () => {
