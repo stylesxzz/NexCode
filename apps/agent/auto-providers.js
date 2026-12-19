@@ -403,7 +403,7 @@ export function createOutreachHandler({ store, env = process.env, fetchImpl = fe
       const idempotencyKey = "nexcode-outreach-" + String(approvalId || leadId) + "-" + channel;
       if (channel === "email") {
         const smtp = settings.email || {};
-        const text = cleanMessage + "\n\nSe não deseja receber novos contatos, responda a este e-mail com SAIR.";
+        const text = cleanMessage + "\n\nSe não deseja receber novas mensagens, responda a este e-mail solicitando a remoção; o responsável registrará o bloqueio.";
         if (env.NEXCODE_WHATSAPP_BRIDGE_URL && env.NEXCODE_WHATSAPP_BRIDGE_TOKEN && smtp.host && smtp.user && smtp.pass && smtp.from) {
           const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\/$/, "") + "/send-email", {
             method: "POST", headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": idempotencyKey },
