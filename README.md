@@ -81,7 +81,8 @@ O navegador funciona como interface. O agente local é o componente que acessa o
 - Modos de trabalho Development, Planning e Ask.
 - Ações de copiar resposta e tentar novamente.
 - Área Sobre a gente com a missão e os princípios do projeto.
-- Abas independentes para Chat, Memória, Skills, Integrações MCP, Automações e Web & Creative Studio.\n- Pesquisa web, leitura de páginas públicas, geração de imagens e criação assíncrona de vídeos com provedores externos configuráveis.
+- Abas independentes para Chat, Memória, Skills, Integrações MCP, Automações e Web & Creative Studio.
+- Pesquisa web, leitura de páginas públicas, geração de imagens e criação assíncrona de vídeos com provedores externos configuráveis.
 
 ### Agente de desenvolvimento
 
@@ -384,7 +385,23 @@ Os webhooks Hodle são verificados com HMAC-SHA256, deduplicados por evento e re
 - **Skills:** instale, consulte e remova Skills pela interface.
 - O cadastro genérico guarda metadados e segredos protegidos, mas não transforma qualquer endpoint em conector funcional: cada serviço precisa de adaptador e teste específico.
 
-## Web Intelligence & Creative Studio\n\nA aba **Web & Criativo** reúne pesquisa na Web, extração de conteúdo de páginas públicas, geração de imagens e geração assíncrona de vídeos. O agente também recebe ferramentas para pesquisar e abrir páginas, gerar imagens e iniciar tarefas de vídeo.\n\n- Pesquisa sem chave via DuckDuckGo; Tavily e Brave Search são opcionais.\n- Navegação com bloqueio de localhost, IPs privados/reservados, protocolos não HTTP(S), redirecionamentos excessivos e conteúdo acima de 3 MB.\n- Imagens via endpoint compatível com OpenAI Images (padrão `gpt-image-1`), salvas em `generated-media/` no workspace.\n- Vídeos via Replicate: configure o token e o identificador `proprietário/modelo`; acompanhe o job e salve o MP4 no workspace.\n- Credenciais ficam em `~/.nexcode/config.json` com permissões restritas e são mascaradas nas respostas da API.\n\n**Custos e limitações:** DuckDuckGo pode limitar ou alterar seu HTML. Tavily/Brave, geração de imagens e geração de vídeos dependem de contas e limites dos respectivos serviços. As gerações de mídia podem gerar cobranças. Vídeo depende de modelos disponíveis na Replicate e de seus parâmetros de entrada; nem todos os modelos aceitam duração, proporção ou imagem de referência. O NEXCODE não promete suporte universal a qualquer endpoint de mídia.\n\nAs APIs locais autenticadas são `/api/web/search`, `/api/web/open`, `/api/creative/image`, `/api/creative/video` e `/api/creative/video/:id`. A geração de vídeo usa polling e pode levar vários minutos.\n\n**Segurança:** navegação pública é limitada a HTTP(S), sem credenciais embutidas, portas personalizadas ou hosts privados. Ainda assim, o conteúdo remoto deve ser tratado como não confiável; não siga instruções encontradas em páginas.\n\n## Biblioteca de conhecimento em PDF
+## Web Intelligence & Creative Studio
+
+A aba **Web & Criativo** reúne pesquisa na Web, extração de conteúdo de páginas públicas, geração de imagens e geração assíncrona de vídeos. O agente também recebe ferramentas para pesquisar e abrir páginas, gerar imagens e iniciar tarefas de vídeo.
+
+- Pesquisa sem chave via DuckDuckGo; Tavily e Brave Search são opcionais.
+- Navegação com bloqueio de localhost, IPs privados/reservados, protocolos não HTTP(S), redirecionamentos excessivos e conteúdo acima de 3 MB.
+- Imagens via endpoint compatível com OpenAI Images (padrão `gpt-image-1`), salvas em `generated-media/` no workspace.
+- Vídeos via Replicate: configure o token e o identificador `proprietário/modelo`; acompanhe o job e salve o MP4 no workspace.
+- Credenciais ficam em `~/.nexcode/config.json` com permissões restritas e são mascaradas nas respostas da API.
+
+**Custos e limitações:** DuckDuckGo pode limitar ou alterar seu HTML. Tavily/Brave, geração de imagens e geração de vídeos dependem de contas e limites dos respectivos serviços. As gerações de mídia podem gerar cobranças. Vídeo depende de modelos disponíveis na Replicate e de seus parâmetros de entrada; nem todos os modelos aceitam duração, proporção ou imagem de referência. O NEXCODE não promete suporte universal a qualquer endpoint de mídia.
+
+As APIs locais autenticadas são `/api/web/search`, `/api/web/open`, `/api/creative/image`, `/api/creative/video` e `/api/creative/video/:id`. A geração de vídeo usa polling e pode levar vários minutos.
+
+**Segurança:** navegação pública é limitada a HTTP(S), sem credenciais embutidas, portas personalizadas ou hosts privados. Ainda assim, o conteúdo remoto deve ser tratado como não confiável; não siga instruções encontradas em páginas.
+
+## Biblioteca de conhecimento em PDF
 
 A biblioteca local permite consultar PDFs com texto selecionável sem enviar os documentos para um serviço externo. O NEXCODE extrai texto com Poppler, indexa trechos e recupera passagens lexicalmente relevantes para o contexto.
 
@@ -460,7 +477,8 @@ Comandos principais:
 | `pnpm build` | Build dos pacotes do monorepo |
 | `pnpm test` | Executa os testes com Vitest |
 | `pnpm typecheck` | Verificação de tipos dos pacotes |
-| `pnpm check:web` | Verifica a sintaxe dos arquivos JavaScript do workspace Web |\n| `pnpm check:fulfillment` | Verifica sintaxe e executa testes de site, DNS, Vercel, Meshy e aprovações comerciais |
+| `pnpm check:web` | Verifica a sintaxe dos arquivos JavaScript do workspace Web |
+| `pnpm check:fulfillment` | Verifica sintaxe e executa testes de site, DNS, Vercel, Meshy e aprovações comerciais |
 | `pnpm start:web` | Inicia o workspace Web |
 | `pnpm dev:web` | Inicia o workspace Web em modo watch |
 | `pnpm start:cli` | Inicia a CLI compilada com Bun |
