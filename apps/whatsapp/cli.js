@@ -301,6 +301,13 @@ bridgeServer=createServer(async(req,res)=>{
       if(data.invoiceUrl)await sendText(sock,jid,"Link seguro de pagamento: "+String(data.invoiceUrl).slice(0,1000));
       return reply(200,{id:sent?.key?.id||"baileys-sent"});
     }
+    if(req.url==="/verify-smtp"){
+      const email=data.email||{};
+      if(!email.host||!email.user||!email.pass)return bridgeResponse(res,400,{error:"Configuração SMTP incompleta."});
+      const transport=nodemailer.createTransport({host:String(email.host),port:Math.max(1,Math.min(65535,Number(email.port)||587)),secure:!!email.secure,auth:{user:String(email.user),pass:String(email.pass)}});
+      try{await transport.verify();return bridgeResponse(res,200,{ok:true,message:"Conexão SMTP validada."})}
+      finally{transport.close()}
+    }
     if(req.url==="/send-email"){
       const email=data.email||{},to=String(data.to||"").trim(),subject=String(data.subject||"Cobrança NexCode").slice(0,180),textBody=String(data.text||"").slice(0,20000);
       if(!email.host||!email.user||!email.pass||!email.from||!to)return bridgeResponse(res,400,{error:"Configuração SMTP incompleta."});
