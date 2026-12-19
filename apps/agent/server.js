@@ -491,7 +491,7 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
     if(item.type==="api"&&item.endpoint){
       const supported=["openai-compatible","openai","openrouter","nvidia","groq","together","mistral","deepseek","fireworks","cerebras","perplexity","cohere","ollama"];
       if(supported.some(name=>provider.includes(name))){
-        const endpoint=new URL(item.endpoint),base=endpoint.origin+endpoint.pathname.replace(/\\/+$/,""),ollama=provider.includes("ollama");
+        const endpoint=new URL(item.endpoint),base=endpoint.origin+endpoint.pathname.replace(/\/+$/,""),ollama=provider.includes("ollama");
         const target=ollama?(base.endsWith("/api")?base+"/tags":base+"/api/tags"):(base.endsWith("/v1")?base+"/models":base+"/v1/models");
         const headers={};if(secret)headers.authorization="Bearer "+secret;
         const response=await fetch(target,{headers,signal:AbortSignal.timeout(15000)});const result=await response.json().catch(()=>({}));
