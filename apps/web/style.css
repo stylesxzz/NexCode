@@ -146,3 +146,6 @@
 #chat-model-select{width:100%;min-width:0;background:#191e14;color:#e7f1dc;border:1px solid #3c4c2c;border-radius:9px;padding:11px;font-size:12px}
 #chat-model-status{font-size:10px;color:#b8cf8b;overflow-wrap:anywhere;line-height:1.4}
 @media(max-width:700px){.composer .model-picker-toggle{max-width:132px;min-width:76px;padding:0 8px;font-size:10px}.model-picker-panel{left:0;width:min(320px,calc(100vw - 28px))}}
+
+/* Admin authentication */
+.auth-box{display:grid;gap:10px;width:min(320px,90vw)}.auth-box input{width:100%}aside .logout{background:#171a14;color:#cbd5bd;border:1px solid var(--line)}aside .logout:hover{background:#242a1d;color:var(--g)}
