@@ -306,6 +306,7 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
   const bearer=req.headers.authorization?.replace(/^Bearer /,"")||"",expires=sessions.get(bearer);
   if(!expires||expires<Date.now()){sessions.delete(bearer);return send(res,401,{error:"Sessão expirada. Entre novamente."})}
  }
+ if(u.pathname==="/api/auth/logout"&&req.method==="POST"){sessions.delete(req.headers.authorization?.replace(/^Bearer /,"")||"");return send(res,200,{ok:true})}
  if(u.pathname==="/api/auth/setup"&&req.method==="POST"){
   if(cfg.adminPasswordHash)return send(res,409,{error:"A senha de administrador já foi configurada."});
   const password=String((await body(req)).password||"");
