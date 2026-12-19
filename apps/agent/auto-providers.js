@@ -255,6 +255,7 @@ export function createHodleBillingHandler({ store, settings = {}, env = process.
     }
     const result = await createHodleDeposit({
       settings: { ...hodle, publicUrl: settings.publicUrl || env.NEXCODE_PUBLIC_URL || "" },
+      fetchImpl,
       input: {
         amountBrl: Number(invoice.amount_cents) / 100,
         description: invoice.contract_description || "Serviço NexCode",
@@ -371,7 +372,7 @@ export async function verifyHodlePaymentEvent({ rawBody, signature, timestamp, s
     return { verified: true, ignored: true, eventType };
   }
   if (eventType === "DEPOSIT_ASSET_SUCCESS") {
-    const deposit = await getHodleDeposit({ settings, externalId });
+    const deposit = await getHodleDeposit({ settings, externalId, fetchImpl });
     if (deposit.status !== "COMPLETED") throw new Error("A consulta Hodle ainda não confirma a entrega do ativo.");
     const amountCents = Math.round(Number(deposit.valueInBrl) * 100);
     if (!Number.isSafeInteger(amountCents) || amountCents !== Number(invoice.amount_cents)) {
