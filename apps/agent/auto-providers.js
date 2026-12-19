@@ -33,7 +33,7 @@ function asaasBaseUrl(env) {
   return raw;
 }
 
-export function createAsaasBillingHandler({ store, env = process.env, fetchImpl = fetch } = {}) {
+export function createAsaasBillingHandler({ store, env = process.env, fetchImpl = fetch, settings = {} } = {}) {
   if (!store) throw new Error("O armazenamento do NexCode Auto Mode é obrigatório.");
   if (!env.ASAAS_API_KEY) return null;
   const baseUrl = asaasBaseUrl(env);
@@ -125,7 +125,7 @@ export function createAsaasBillingHandler({ store, env = process.env, fetchImpl 
     if (env.NEXCODE_WHATSAPP_BRIDGE_URL && env.NEXCODE_WHATSAPP_BRIDGE_TOKEN && smtp.host && smtp.user && smtp.pass && smtp.from) {
       const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\/$/, "") + "/send-email", {
         method: "POST",
-        headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": "nexcode-hodle-" + invoice.id + "-email" },
+        headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": "nexcode-asaas-" + invoice.id + "-email" },
         body: { email: smtp, to: invoice.client_email, subject, text }
       });
       if (!result.id) throw new Error("O gateway SMTP local não retornou o identificador do e-mail.");
@@ -136,7 +136,7 @@ export function createAsaasBillingHandler({ store, env = process.env, fetchImpl 
     }
     const result = await requestJson(fetchImpl, "https://api.resend.com/emails", {
       method: "POST",
-      headers: { authorization: "Bearer " + env.RESEND_API_KEY, "idempotency-key": "nexcode-hodle-" + invoice.id + "-email" },
+      headers: { authorization: "Bearer " + env.RESEND_API_KEY, "idempotency-key": "nexcode-asaas-" + invoice.id + "-email" },
       body: { from: env.NEXCODE_EMAIL_FROM, to: [invoice.client_email], subject, text }
     });
     if (!result.id) throw new Error("Resend não retornou o identificador do e-mail.");
@@ -154,7 +154,7 @@ export function createAsaasBillingHandler({ store, env = process.env, fetchImpl 
     if (env.NEXCODE_WHATSAPP_BRIDGE_URL && env.NEXCODE_WHATSAPP_BRIDGE_TOKEN) {
       const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\/$/, "") + "/send-whatsapp", {
         method: "POST",
-        headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": "nexcode-hodle-" + invoice.id + "-whatsapp" },
+        headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": "nexcode-asaas-" + invoice.id + "-whatsapp" },
         body: { to: invoice.client_phone, text, pixPayload: payment.payload, invoiceUrl: payment.invoiceUrl }
       });
       if (!result.id) throw new Error("O gateway Baileys não retornou o identificador da mensagem.");
@@ -162,9 +162,7 @@ export function createAsaasBillingHandler({ store, env = process.env, fetchImpl 
     }
     const version = String(env.WHATSAPP_GRAPH_API_VERSION || "v23.0");
     const phoneNumberId = env.WHATSAPP_PHONE_NUMBER_ID, accessToken = env.WHATSAPP_CLOUD_ACCESS_TOKEN, templateName = env.WHATSAPP_TEMPLATE_BILLING;
-    if (!phoneNumberId || !accessToken || !templateName || !invoice.client_phone) {
-      throw new Error("WhatsApp não configurado. Conecte o gateway pessoal ou configure WhatsApp Cloud.");
-    }
+    if (!phoneNumberId || !accessToken || !templateName || !invoice.client_phone) throw new Error("WhatsApp não configurado.");
     const parameters = [invoice.client_name, "R$ " + money(invoice.amount_cents), day(invoice.due_at), payment.invoiceUrl || payment.payload, payment.payload]
       .map(value => ({ type: "text", text: safeText(value) }));
     const result = await requestJson(fetchImpl, "https://graph.facebook.com/" + encodeURIComponent(version) + "/" + encodeURIComponent(phoneNumberId) + "/messages", {
@@ -279,9 +277,6 @@ export function createHodleBillingHandler({ store, settings = {}, env = process.
     return { id: result.externalId, invoiceUrl: result.paymentUrl, payload: result.qrCode };
   }
   async function sendEmail(invoice, payment) {
-    if (!env.RESEND_API_KEY || !env.NEXCODE_EMAIL_FROM || !invoice.client_email) {
-      throw new Error("E-mail automático não configurado. Cadastre Resend e NEXCODE_EMAIL_FROM, ou use o fluxo SMTP assistido.");
-    }
     const subject = "Cobrança NexCode — R$ " + money(invoice.amount_cents);
     const text = [
       "Olá " + invoice.client_name + ",",
@@ -296,6 +291,19 @@ export function createHodleBillingHandler({ store, settings = {}, env = process.
       "",
       "Se já efetuou o pagamento, desconsidere esta mensagem."
     ].filter(Boolean).join("\n");
+    const smtp = settings.email || {};
+    if (env.NEXCODE_WHATSAPP_BRIDGE_URL && env.NEXCODE_WHATSAPP_BRIDGE_TOKEN && smtp.host && smtp.user && smtp.pass && smtp.from) {
+      const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\/$/, "") + "/send-email", {
+        method: "POST",
+        headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": "nexcode-hodle-" + invoice.id + "-email" },
+        body: { email: smtp, to: invoice.client_email, subject, text }
+      });
+      if (!result.id) throw new Error("O gateway SMTP local não retornou o identificador do e-mail.");
+      return result.id;
+    }
+    if (!env.RESEND_API_KEY || !env.NEXCODE_EMAIL_FROM || !invoice.client_email) {
+      throw new Error("E-mail automático não configurado. Cadastre SMTP no painel ou Resend no registro de serviços.");
+    }
     const result = await requestJson(fetchImpl, "https://api.resend.com/emails", {
       method: "POST",
       headers: { authorization: "Bearer " + env.RESEND_API_KEY, "idempotency-key": "nexcode-hodle-" + invoice.id + "-email" },
@@ -305,11 +313,26 @@ export function createHodleBillingHandler({ store, settings = {}, env = process.
     return result.id;
   }
   async function sendWhatsApp(invoice, payment) {
+    const text = [
+      "Olá " + invoice.client_name + "!",
+      "Lembrete de cobrança do serviço: " + (invoice.contract_description || "Serviço NexCode") + ".",
+      "Valor: R$ " + money(invoice.amount_cents),
+      "Vencimento: " + day(invoice.due_at),
+      payment.invoiceUrl ? "Link seguro: " + payment.invoiceUrl : "",
+      "Se já pagou, desconsidere. Para cancelar lembretes, responda SAIR."
+    ].filter(Boolean).join("\n");
+    if (env.NEXCODE_WHATSAPP_BRIDGE_URL && env.NEXCODE_WHATSAPP_BRIDGE_TOKEN) {
+      const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\/$/, "") + "/send-whatsapp", {
+        method: "POST",
+        headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": "nexcode-hodle-" + invoice.id + "-whatsapp" },
+        body: { to: invoice.client_phone, text, pixPayload: payment.payload, invoiceUrl: payment.invoiceUrl }
+      });
+      if (!result.id) throw new Error("O gateway Baileys não retornou o identificador da mensagem.");
+      return result.id;
+    }
     const version = String(env.WHATSAPP_GRAPH_API_VERSION || "v23.0");
     const phoneNumberId = env.WHATSAPP_PHONE_NUMBER_ID, accessToken = env.WHATSAPP_CLOUD_ACCESS_TOKEN, templateName = env.WHATSAPP_TEMPLATE_BILLING;
-    if (!phoneNumberId || !accessToken || !templateName || !invoice.client_phone) {
-      throw new Error("WhatsApp Cloud não configurado para este contrato. O gateway pessoal Baileys possui envio assistido separado.");
-    }
+    if (!phoneNumberId || !accessToken || !templateName || !invoice.client_phone) throw new Error("WhatsApp não configurado. Conecte o gateway pessoal ou configure WhatsApp Cloud.");
     const parameters = [invoice.client_name, "R$ " + money(invoice.amount_cents), day(invoice.due_at), payment.invoiceUrl || payment.payload, payment.payload]
       .map(value => ({ type: "text", text: safeText(value) }));
     const result = await requestJson(fetchImpl, "https://graph.facebook.com/" + encodeURIComponent(version) + "/" + encodeURIComponent(phoneNumberId) + "/messages", {
