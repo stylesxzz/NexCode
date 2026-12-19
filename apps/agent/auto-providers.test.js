@@ -231,3 +231,49 @@ describe("WhatsApp Edition notification bridge", () => {
     expect(deliveries.map(item => item.providerMessageId)).toEqual(["smtp-bridge-id", "baileys-bridge-id"]);
   });
 });
+
+
+describe("approval-gated outreach", () => {
+  it("sends only documented and approved lead contact through the local bridge", async () => {
+    const calls = [], finished = [];
+    const lead = {
+      id: "lead-outreach", company_name: "Empresa Exemplo", contact_permission: "consented",
+      contact_permission_evidence: "Consentimento registrado em formulário em 2026-12-01.",
+      contact_email: "contato@example.com", contact_phone: "5562999990000", opt_out_at: null
+    };
+    const store = {
+      getLead: () => lead,
+      beginOutreach: input => ({ duplicate: false, contentHash: input.contentHash }),
+      finishOutreach: input => finished.push(input)
+    };
+    const handler = createOutreachHandler({
+      store,
+      env: { NEXCODE_WHATSAPP_BRIDGE_URL: "http://127.0.0.1:4174", NEXCODE_WHATSAPP_BRIDGE_TOKEN: "bridge-token" },
+      settings: { email: { host: "smtp.example.com", port: 587, secure: false, user: "mailer", pass: "smtp-secret", from: "NexCode <sales@example.com>" } },
+      fetchImpl: async (url, options = {}) => {
+        const body = options.body ? JSON.parse(options.body) : null;
+        calls.push({ url: String(url), body, key: options.headers?.["idempotency-key"] });
+        return response({ id: "message-" + calls.length });
+      }
+    });
+    const email = await handler({ approvalId: "approval-1", leadId: lead.id, channel: "email", subject: "Uma sugestão", message: "Olá, temos uma ideia para seu site." });
+    const whatsapp = await handler({ approvalId: "approval-2", leadId: lead.id, channel: "whatsapp", message: "Olá, podemos apresentar uma proposta?" });
+    expect(email.sent).toBe(true);
+    expect(whatsapp.sent).toBe(true);
+    expect(calls.map(item => item.url)).toEqual(["http://127.0.0.1:4174/send-email", "http://127.0.0.1:4174/send-whatsapp"]);
+    expect(calls[0].body.email.pass).toBe("smtp-secret");
+    expect(calls[1].body.to).toBe(lead.contact_phone);
+    expect(finished).toHaveLength(2);
+  });
+
+  it("blocks a lead without documented permission or after opt-out", async () => {
+    const lead = { id: "lead-blocked", contact_permission: "unknown", contact_permission_evidence: null, opt_out_at: null };
+    const store = { getLead: () => lead, beginOutreach: () => { throw new Error("must not be called"); } };
+    const handler = createOutreachHandler({ store, env: {} });
+    await expect(handler({ leadId: lead.id, channel: "email", message: "Olá" })).rejects.toThrow("permissão documentada");
+    lead.contact_permission = "consented";
+    lead.contact_permission_evidence = "Consentimento registrado";
+    lead.opt_out_at = "2026-12-19T00:00:00.000Z";
+    await expect(handler({ leadId: lead.id, channel: "email", message: "Olá" })).rejects.toThrow("permissão documentada");
+  });
+});
