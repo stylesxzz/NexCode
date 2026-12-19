@@ -2,7 +2,7 @@
 
 Este inventário foi preparado para as decisões aprovadas: domínio pertence ao cliente; e-mail deve ser provisionado automaticamente quando possível e de forma assistida nos demais casos; ações sensíveis exigem aprovação do proprietário.
 
-> Estado do código em 19/12/2026: a base persistente de Auto Mode, a fila, o agendador, o CRM mínimo, os registros de contratos, as aprovações e as rotas locais de gestão foram adicionados em `apps/agent/auto-mode.js` e `apps/agent/server.js`. Os provedores externos abaixo ainda precisam ser conectados e configurados. A existência de uma variável de ambiente ou de uma entrada neste catálogo não significa que o serviço esteja operacional.
+> Estado do código em 19/12/2026: a base persistente de Auto Mode, fila, agendador, CRM mínimo, contratos, aprovações e APIs locais estão em `apps/agent/auto-mode.js` e `apps/agent/server.js`. Foi adicionado um adaptador opcional de cobrança Asaas Pix + envio Resend/WhatsApp Cloud em `apps/agent/auto-providers.js`, com webhook público autenticado em `/webhooks/asaas`. O adaptador só registra o worker quando `ASAAS_API_KEY` existe e só entrega em canais para os quais há configuração e consentimento. A integração precisa ser validada em Sandbox antes da produção. Prospecção, publicação de sites, DNS, e-mail corporativo, Canva, 3D e vídeo continuam dependentes dos adaptadores seguintes. A presença de variáveis no modelo não significa que o serviço já está conectado.
 
 ## 1. Stack mínima recomendada
 
@@ -39,15 +39,15 @@ Este inventário foi preparado para as decisões aprovadas: domínio pertence ao
 - **HubSpot CRM API (opcional):** sincronizar contatos, empresas e negócios se o CRM interno deixar de ser suficiente.
 
 ### Vendas, e-mail e comunicação
-- **WhatsApp Business Cloud API (Meta):** recomendada para automação comercial em produção. Exige Meta Business Portfolio, WhatsApp Business Account, número de negócio, token e permissões. Mensagens fora da janela de atendimento exigem templates aprovados conforme as políticas da plataforma.
+- **WhatsApp Business Cloud API (Meta):** adaptador de lembretes implementado, condicionado a `WHATSAPP_CLOUD_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_BILLING` e template aprovado. O template esperado tem cinco parâmetros de corpo: nome do cliente, valor, vencimento, link (ou Pix), e Pix copia e cola. Prospecção e vendas via WhatsApp ainda não foram implementadas. Mensagens fora da janela de atendimento exigem templates aprovados.
 - **Baileys:** pode continuar útil para desenvolvimento/testes com o WhatsApp pessoal, mas é uma integração comunitária não oficial. Não deve ser a única base de uma operação comercial que precise de disponibilidade e conformidade previsíveis.
-- **Resend:** API simples para e-mails transacionais. Verificar o domínio remetente e configurar SPF/DKIM/DMARC. Usar chave de envio limitada ao domínio e chaves de idempotência para evitar duplicação em retries.
+- **Resend:** adaptador implementado para o envio do lembrete por e-mail, usando `RESEND_API_KEY` e `NEXCODE_EMAIL_FROM`. Verifique o domínio remetente e SPF/DKIM/DMARC; o código envia chave de idempotência por fatura.
 - **Gmail API:** alternativa para enviar e-mail por uma conta Google autorizada; usa `messages.send` e OAuth.
 - **Google Workspace Admin SDK — Directory API:** criar/gerenciar usuários e grupos do domínio. A propriedade do domínio precisa estar verificada e caixas de e-mail dependem das licenças/edição contratadas.
 - **cPanel UAPI:** opção para provedores que hospedam o domínio/e-mail em cPanel. A disponibilidade depende do host e das permissões da conta.
 
 ### Cobranças e pagamentos
-- **Asaas API:** recomendação inicial para cobrança em reais no Brasil. A documentação oferece cobranças Pix, boleto e cartão, assinaturas e webhooks; o Asaas também documenta Pix Automático, que depende de autorização prévia do pagador. Em desenvolvimento, começar no Sandbox e somente depois configurar produção.
+- **Asaas API:** integração inicial implementada para criação de clientes, cobrança Pix, consulta do QR/copia e cola e conferência por webhook no servidor. O endpoint público é `/webhooks/asaas`; configure `ASAAS_WEBHOOK_TOKEN` (segredo próprio do webhook, distinto da API key) e selecione eventos `PAYMENT_RECEIVED`. O backend consulta a cobrança no Asaas e só renova contrato se a API confirmar status `RECEIVED`, valor exato e referência da fatura. A documentação oferece também boleto, cartão, assinaturas e Pix Automático, mas esses produtos adicionais ainda não estão implementados neste adaptador. Comece no Sandbox.
 - **Hodle API:** manter como integração opcional para o fluxo Pix que resulta em aquisição/entrega de cripto. Não tratar automaticamente esse fluxo como assinatura recorrente tradicional. Validar KYC, habilitação para depósitos de terceiros e declarações de carteira aplicáveis; a API deve ser conciliada por webhooks autenticados.
 - **Stripe Billing:** alternativa se o produto passar a atender clientes internacionais ou precisar de um ecossistema global de assinaturas. Não é requisito para o primeiro lançamento no Brasil.
 - **Regra do produto:** nenhuma cobrança pode ser considerada paga por texto, screenshot ou mensagem do cliente. Somente status vindo de API/webhook autenticado e idempotente altera o estado financeiro.
@@ -89,9 +89,9 @@ MCP é a camada de ferramentas/contexto do agente. Não substitui o banco, o sch
 Copie o modelo `.env.auto.example` para o ambiente privado de execução. Não coloque valores reais no GitHub, em issues, em mensagens do WhatsApp ou em logs.
 
 - `NEXCODE_AUTO_MODE_DB`, `NEXCODE_AUTO_MODE_INTERVAL_MS`: arquivo SQLite persistente e intervalo do worker.
-- `ASAAS_API_KEY`, `ASAAS_BASE_URL`, `ASAAS_WEBHOOK_TOKEN`: cobrança Brasil e autenticação do webhook.
-- `RESEND_API_KEY`, `NEXCODE_EMAIL_FROM`: envio transacional.
-- `WHATSAPP_CLOUD_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_GRAPH_API_VERSION`: WhatsApp oficial.
+- `ASAAS_API_KEY`, `ASAAS_BASE_URL`, `ASAAS_WEBHOOK_TOKEN`: cobrança Brasil e autenticação do webhook (já usados pelo adaptador de cobrança).
+- `RESEND_API_KEY`, `NEXCODE_EMAIL_FROM`: envio transacional de lembretes (já usados pelo adaptador).
+- `WHATSAPP_CLOUD_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_GRAPH_API_VERSION`, `WHATSAPP_TEMPLATE_BILLING`, `WHATSAPP_TEMPLATE_LANGUAGE`: WhatsApp oficial; o adapter de lembretes usa as credenciais e o template.
 - `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`: DNS, Pages, Workers e R2.
 - `GOOGLE_MAPS_API_KEY`, `TAVILY_API_KEY` ou `BRAVE_SEARCH_API_KEY`: descoberta e pesquisa.
 - `CANVA_CLIENT_ID`, `CANVA_CLIENT_SECRET`, `CANVA_REDIRECT_URI`: OAuth Canva.
@@ -100,7 +100,7 @@ Copie o modelo `.env.auto.example` para o ambiente privado de execução. Não c
 - `HUBSPOT_PRIVATE_APP_TOKEN`: CRM externo opcional.
 - `NEXCODE_AUTO_DAILY_LEAD_LIMIT`, `NEXCODE_AUTO_DAILY_MESSAGE_LIMIT`, `NEXCODE_AUTO_MONTHLY_SPEND_LIMIT_BRL`: limites comerciais e orçamentários.
 
-O processo atual já usa `NEXCODE_AUTO_MODE_DB` e `NEXCODE_AUTO_MODE_INTERVAL_MS`. As demais variáveis são requisitos de configuração para adaptadores ainda não conectados.
+O processo já usa `NEXCODE_AUTO_MODE_DB` e `NEXCODE_AUTO_MODE_INTERVAL_MS`. `ASAAS_API_KEY`, `ASAAS_BASE_URL`, `ASAAS_WEBHOOK_TOKEN`, `RESEND_API_KEY`, `NEXCODE_EMAIL_FROM`, `WHATSAPP_CLOUD_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_BILLING` e `WHATSAPP_TEMPLATE_LANGUAGE` já são lidos pelo adaptador de cobrança. As demais variáveis são requisitos de configuração para adaptadores ainda não conectados.
 
 ## 5. Ordem para conectar os provedores
 
