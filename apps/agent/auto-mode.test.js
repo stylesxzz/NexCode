@@ -175,3 +175,35 @@ describe("lead contact permission", () => {
     store.close();
   });
 });
+
+
+describe("outreach approvals", () => {
+  it("queues external contact only after owner approval and permission revalidation", () => {
+    const store = createAutoModeStore({ dbPath: ":memory:", intervalMs: 100000 });
+    const lead = store.createLead({
+      companyName: "Empresa autorizada", sourceUrl: "https://example.net", opportunityReason: "Site sem versão mobile",
+      contactEmail: "contato@example.net", contactPermission: "consented",
+      contactPermissionEvidence: "Formulário de contato enviado em 2026-12-01."
+    });
+    const approval = store.requestApproval({
+      action: "outreach.send", risk: "sensitive", summary: "Enviar primeiro contato",
+      details: { leadId: lead.id, channel: "email", subject: "Proposta", message: "Olá, podemos conversar?" }
+    });
+    const decision = store.decideApproval(approval.id, "approved", "owner");
+    expect(decision.status).toBe("approved");
+    expect(decision.queuedJobId).toBeTruthy();
+    expect(store.listJobs({ status: "all" }).some(job => job.kind === "outreach.send" && job.id === decision.queuedJobId)).toBe(true);
+    store.close();
+  });
+
+  it("refuses approval when the lead has no documented permission", () => {
+    const store = createAutoModeStore({ dbPath: ":memory:", intervalMs: 100000 });
+    const lead = store.createLead({ companyName: "Empresa sem permissão", sourceUrl: "https://example.org", opportunityReason: "Oportunidade" });
+    const approval = store.requestApproval({
+      action: "outreach.send", risk: "sensitive", summary: "Contato não autorizado",
+      details: { leadId: lead.id, channel: "email", message: "Olá" }
+    });
+    expect(() => store.decideApproval(approval.id, "approved", "owner")).toThrow("permissão documentada");
+    store.close();
+  });
+});
