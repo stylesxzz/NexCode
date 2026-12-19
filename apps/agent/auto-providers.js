@@ -1,4 +1,5 @@
-import { timingSafeEqual } from "node:crypto";
+import { timingSafeEqual, createHmac } from "node:crypto";
+import { createHodleDeposit, getHodleDeposit } from "./integrations.js";
 
 const day = value => new Date(value).toISOString().slice(0, 10);
 const money = cents => (Number(cents) / 100).toFixed(2);
@@ -238,4 +239,156 @@ export async function verifyAsaasPaymentEvent({ event, webhookToken, apiKey, bas
   });
   store.recordProviderEvent("asaas", eventId, eventType, paymentId);
   return { verified: true, invoiceId: payment.externalReference, providerReference: payment.id };
+}
+
+
+export function createHodleBillingHandler({ store, settings = {}, env = process.env, fetchImpl = fetch } = {}) {
+  if (!store) throw new Error("O armazenamento do NexCode Auto Mode é obrigatório.");
+  const hodle = { ...settings, apiKey: settings.apiKey || env.HODLE_API_KEY || "" };
+  if (!hodle.apiKey) return null;
+  async function getOrCreatePayment(invoice) {
+    if (invoice.provider_reference && invoice.pix_payload) {
+      return { id: invoice.provider_reference, invoiceUrl: invoice.payment_url || null, payload: invoice.pix_payload };
+    }
+    if (settings.thirdPartyDepositsEnabled !== true) {
+      throw new Error("A Hodle precisa habilitar depósitos Pix de terceiros na conta antes de cobrar clientes. Confirme essa liberação com o suporte e marque a opção no painel.");
+    }
+    const result = await createHodleDeposit({
+      settings: { ...hodle, publicUrl: settings.publicUrl || env.NEXCODE_PUBLIC_URL || "" },
+      input: {
+        amountBrl: Number(invoice.amount_cents) / 100,
+        description: invoice.contract_description || "Serviço NexCode",
+        externalId: "nexcode-" + invoice.id
+      }
+    });
+    if (!result.qrCode || !result.externalId) throw new Error("A Hodle não retornou um QR Pix válido.");
+    store.setInvoicePaymentData(invoice.id, {
+      providerReference: result.externalId,
+      paymentUrl: result.paymentUrl,
+      pixPayload: result.qrCode,
+      pixEncodedImage: null
+    });
+    return { id: result.externalId, invoiceUrl: result.paymentUrl, payload: result.qrCode };
+  }
+  async function sendEmail(invoice, payment) {
+    if (!env.RESEND_API_KEY || !env.NEXCODE_EMAIL_FROM || !invoice.client_email) {
+      throw new Error("E-mail automático não configurado. Cadastre Resend e NEXCODE_EMAIL_FROM, ou use o fluxo SMTP assistido.");
+    }
+    const subject = "Cobrança NexCode — R$ " + money(invoice.amount_cents);
+    const text = [
+      "Olá " + invoice.client_name + ",",
+      "",
+      "Este é o lembrete do serviço: " + (invoice.contract_description || "Serviço NexCode") + ".",
+      "Valor: R$ " + money(invoice.amount_cents),
+      "Vencimento: " + day(invoice.due_at),
+      payment.invoiceUrl ? "Link seguro: " + payment.invoiceUrl : "",
+      "",
+      "Pix Copia e Cola:",
+      payment.payload,
+      "",
+      "Se já efetuou o pagamento, desconsidere esta mensagem."
+    ].filter(Boolean).join("\\n");
+    const result = await requestJson(fetchImpl, "https://api.resend.com/emails", {
+      method: "POST",
+      headers: { authorization: "Bearer " + env.RESEND_API_KEY, "idempotency-key": "nexcode-hodle-" + invoice.id + "-email" },
+      body: { from: env.NEXCODE_EMAIL_FROM, to: [invoice.client_email], subject, text }
+    });
+    if (!result.id) throw new Error("Resend não retornou o identificador do e-mail.");
+    return result.id;
+  }
+  async function sendWhatsApp(invoice, payment) {
+    const version = String(env.WHATSAPP_GRAPH_API_VERSION || "v23.0");
+    const phoneNumberId = env.WHATSAPP_PHONE_NUMBER_ID, accessToken = env.WHATSAPP_CLOUD_ACCESS_TOKEN, templateName = env.WHATSAPP_TEMPLATE_BILLING;
+    if (!phoneNumberId || !accessToken || !templateName || !invoice.client_phone) {
+      throw new Error("WhatsApp Cloud não configurado para este contrato. O gateway pessoal Baileys possui envio assistido separado.");
+    }
+    const parameters = [invoice.client_name, "R$ " + money(invoice.amount_cents), day(invoice.due_at), payment.invoiceUrl || payment.payload, payment.payload]
+      .map(value => ({ type: "text", text: safeText(value) }));
+    const result = await requestJson(fetchImpl, "https://graph.facebook.com/" + encodeURIComponent(version) + "/" + encodeURIComponent(phoneNumberId) + "/messages", {
+      method: "POST",
+      headers: { authorization: "Bearer " + accessToken },
+      body: { messaging_product: "whatsapp", recipient_type: "individual", to: String(invoice.client_phone).replace(/\\D/g, ""), type: "template",
+        template: { name: templateName, language: { code: String(env.WHATSAPP_TEMPLATE_LANGUAGE || "pt_BR") }, components: [{ type: "body", parameters }] } }
+    });
+    const messageId = result.messages?.[0]?.id;
+    if (!messageId) throw new Error("WhatsApp Cloud não retornou o identificador da mensagem.");
+    return messageId;
+  }
+  return async ({ invoiceId }) => {
+    const invoice = store.getInvoiceContext(invoiceId);
+    if (!invoice) throw new Error("Cobrança ou contrato não encontrado.");
+    if (invoice.status === "paid") return { skipped: "already_paid" };
+    if (!invoice.billing_consent || !invoice.billing_channels?.length) throw new Error("Cobrança bloqueada: o cliente não autorizou um canal.");
+    if (invoice.client_status !== "active") throw new Error("O cliente não está ativo.");
+    const payment = await getOrCreatePayment(invoice);
+    let delivered = 0;
+    for (const channel of invoice.billing_channels) {
+      if (!["email", "whatsapp"].includes(channel)) continue;
+      const claim = store.claimBillingDelivery(invoice.id, channel);
+      if (!claim.claimed) { if (claim.sent) continue; throw new Error("Entrega de cobrança em andamento para " + channel + "."); }
+      try {
+        const messageId = channel === "email" ? await sendEmail(invoice, payment) : await sendWhatsApp(invoice, payment);
+        store.finishBillingDelivery(invoice.id, channel, { providerMessageId: messageId });
+        delivered++;
+      } catch (error) {
+        store.finishBillingDelivery(invoice.id, channel, { error: error.message });
+        throw error;
+      }
+    }
+    if (!delivered && !invoice.billing_channels.every(channel => store.isBillingDeliverySent(invoice.id, channel))) {
+      throw new Error("Nenhum canal de cobrança foi entregue. Revise as integrações e o consentimento.");
+    }
+    return { invoiceId: invoice.id, provider: "hodle", providerReference: payment.id, deliveredChannels: delivered };
+  };
+}
+
+export async function verifyHodlePaymentEvent({ rawBody, signature, timestamp, secret, settings = {}, store, fetchImpl = fetch } = {}) {
+  if (!store || !secret) throw Object.assign(new Error("Webhook Hodle não configurado."), { statusCode: 503 });
+  const stamp = String(timestamp || ""), age = Math.abs(Math.floor(Date.now() / 1000) - Number(stamp));
+  if (!/^\\d{10,13}$/.test(stamp) || !Number.isFinite(age) || age > 300) {
+    throw Object.assign(new Error("Timestamp do webhook Hodle inválido ou expirado."), { statusCode: 401 });
+  }
+  const expected = createHmac("sha256", secret).update(stamp + "." + String(rawBody || "")).digest();
+  const received = Buffer.from(String(signature || ""), "hex");
+  if (received.length !== expected.length || !timingSafeEqual(expected, received)) {
+    throw Object.assign(new Error("Assinatura do webhook Hodle inválida."), { statusCode: 401 });
+  }
+  let event;
+  try { event = JSON.parse(String(rawBody || "")); }
+  catch { throw Object.assign(new Error("Payload JSON do webhook Hodle inválido."), { statusCode: 400 }); }
+  const eventType = String(event.event || ""), data = event.data || {}, eventId = String(data.eventId || "");
+  if (eventType === "WEBHOOK_TEST") return { verified: true, test: true };
+  if (!eventType || !eventId) throw Object.assign(new Error("Evento Hodle sem event ou data.eventId."), { statusCode: 400 });
+  if (store.hasProviderEvent("hodle", eventId)) return { duplicate: true };
+  const externalId = String(data.externalId || "");
+  if (!externalId) {
+    store.recordProviderEvent("hodle", eventId, eventType, null);
+    return { verified: true, ignored: true, eventType };
+  }
+  const invoice = store.getInvoiceByProviderReference(externalId);
+  if (!invoice) {
+    store.recordProviderEvent("hodle", eventId, eventType, externalId);
+    return { verified: true, ignored: true, eventType };
+  }
+  if (eventType === "DEPOSIT_ASSET_SUCCESS") {
+    const deposit = await getHodleDeposit({ settings, externalId });
+    if (deposit.status !== "COMPLETED") throw new Error("A consulta Hodle ainda não confirma a entrega do ativo.");
+    const amountCents = Math.round(Number(deposit.valueInBrl) * 100);
+    if (!Number.isSafeInteger(amountCents) || amountCents !== Number(invoice.amount_cents)) {
+      throw new Error("Valor confirmado pela Hodle não corresponde ao valor da fatura.");
+    }
+    store.recordVerifiedPayment({ invoiceId: invoice.id, providerReference: externalId, amountCents, verified: true });
+  } else if (eventType === "DEPOSIT_ASSET_FAILED") {
+    const deposit = await getHodleDeposit({ settings, externalId });
+    if (!["FAILED", "REFUNDED"].includes(deposit.status)) throw new Error("A consulta Hodle ainda não confirma falha/refund.");
+    store.markInvoiceStatus(invoice.id, deposit.status === "REFUNDED" ? "refunded" : "failed");
+  } else if (eventType === "DEPOSIT_ASSET_REFUNDED") {
+    const deposit = await getHodleDeposit({ settings, externalId });
+    if (deposit.status !== "REFUNDED") throw new Error("A consulta Hodle ainda não confirma o reembolso.");
+    store.markInvoiceStatus(invoice.id, "refunded");
+  } else if (eventType === "DEPOSIT_ON_HOLD") {
+    store.markInvoiceStatus(invoice.id, "on_hold");
+  }
+  store.recordProviderEvent("hodle", eventId, eventType, externalId);
+  return { verified: true, eventType, invoiceId: invoice.id, externalId };
 }
