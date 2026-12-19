@@ -115,11 +115,11 @@ Abra `http://127.0.0.1:4173/integrations.html`, pareie com o código exibido no 
 
 ### Hodle: Pix em reais → cripto na carteira
 
-Configure o ambiente sandbox/produção, chave API, ativo, rede, endereço de destino, declaração do titular e subconta opcional. A ferramenta `create_hodle_payment` cria a cobrança usando `POST /api/deposit/asset`. A ferramenta `check_hodle_payment` consulta o estado; só considere a cripto entregue quando o status for `COMPLETED`. No WhatsApp, o gateway envia o QR Pix como imagem e também o código copia e cola.
+Configure o ambiente sandbox/produção, chave API, ativo, rede, endereço de destino, declaração do titular e subconta opcional. No painel, confirme KYC aprovado e Pix de terceiros habilitado somente após a Hodle liberar esses recursos na conta. A ferramenta `create_hodle_payment` cria a cobrança usando `POST /api/deposit/asset`. A ferramenta `check_hodle_payment` consulta o estado; só considere a cripto entregue quando o status for `COMPLETED`. No WhatsApp, o gateway envia o QR Pix como imagem e também o código copia e cola.
 
 **Pré-requisitos da conta:** KYC aprovado, rota/ativo habilitados e, para cobranças pagas por clientes, permissão de depósitos de terceiros habilitada pela Hodle. A primeira entrega a uma carteira externa não declarada exige declaração ACAM. Consulte https://docs.hodle.com.br/docs/deposit-asset.
 
-O sandbox não movimenta dinheiro real. Não envie chaves pelo WhatsApp. O projeto armazena chaves no arquivo de configuração local protegido e não armazena PINs nem chaves privadas de carteira.
+O sandbox não movimenta dinheiro real. Não envie chaves pelo WhatsApp. As credenciais são criptografadas com AES-256-GCM no `~/.nexcode/config.json`; a chave fica em `~/.nexcode/secrets.key`. Faça backup seguro dos dois arquivos juntos. O projeto não armazena PINs nem chaves privadas de carteira.
 
 ### Limitações e validação
 
