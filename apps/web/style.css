@@ -278,3 +278,5 @@
 }
 
 .service-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.service-actions button{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:#1b2116;color:var(--text);cursor:pointer}.service-actions button:hover{border-color:var(--g);color:var(--g)}.dashboard-link{margin-left:14px;color:var(--g);font-size:13px;text-decoration:none}.settings .check-row{display:flex;align-items:center;gap:10px}.settings .check-row input{width:auto}
+
+.service-test-status{display:block;margin-top:8px;color:var(--muted,#94a3b8);font-size:.85rem;overflow-wrap:anywhere}
