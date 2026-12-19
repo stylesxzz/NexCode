@@ -362,28 +362,67 @@ O domínio deve permanecer sob titularidade do proprietário. Salvar o domínio 
 
 ## Auto Mode comercial
 
-O Auto Mode possui controle independente da conversa normal:
+O **Auto Mode** é o modo de operação comercial do NexCode. Ele é ativado explicitamente pelo comando `/auto` no WhatsApp conectado. Com o modo desligado, o agente continua funcionando normalmente sob comandos manuais do proprietário; desligar a prospecção não desliga o atendimento solicitado, nem as cobranças e lembretes de contratos já ativos.
 
-- Começa desligado; `/auto on` ativa a prospecção e `/auto off` interrompe novas prospecções.
-- A página privada `/auto-mode.html` mostra leads, clientes, contratos, faturas, tarefas, aprovações e auditoria.
-- A base persistente usa SQLite e mantém fila de jobs, tentativas, limites e registros de auditoria.
-- O cadastro de contratos exige aceite explícito e consentimento do cliente para os canais de cobrança. O cliente pode responder `SAIR` no WhatsApp para cancelar apenas os lembretes por WhatsApp; o consentimento de e-mail permanece separado.
-- **Cobranças de contratos ativos não dependem de `/auto on`**. Desligar a prospecção não interrompe lembretes e renovações já contratados.
-- A descoberta de leads usa Google Places quando uma chave válida é cadastrada no painel. Números públicos não são tratados como consentimento.
-- O primeiro contato por e-mail ou WhatsApp está disponível somente quando há permissão documentada e aprovação individual do proprietário. Leads começam sem permissão; o painel permite registrar evidência e bloquear contatos globalmente. `SAIR` no WhatsApp bloqueia apenas o canal WhatsApp e preserva o consentimento de e-mail. A aprovação do primeiro contato exige revisão do destinatário e do texto no painel; `/approve` no WhatsApp não aprova esse envio. Follow-ups automáticos, negociação e fechamento autônomos ainda não estão implementados.
+![Fluxo comercial do NexCode Auto Mode](docs/images/nexcode-automation-architecture.svg)
 
-### Hodle como provedor prioritário
+### Comandos do Auto Mode
 
-O Auto Mode usa Hodle como provedor principal de Pix→cripto. O worker de cobrança só é registrado depois que o proprietário confirma no painel KYC aprovado e habilitação de Pix de terceiros pela Hodle. A confirmação é necessária porque, por padrão, a cobrança pode aceitar Pix apenas do CPF/CNPJ titular da conta. Para notificações do CRM Auto Mode, a edição WhatsApp integrada reutiliza o Baileys pessoal e a conta SMTP por uma bridge local autenticada em loopback; Resend e WhatsApp Cloud permanecem como alternativas quando configurados.
+Envie os comandos pelo WhatsApp conectado ao número do proprietário:
 
-Os webhooks Hodle são verificados com HMAC-SHA256, deduplicados por evento e reconciliados em segundo plano. O NexCode só marca a fatura paga após consultar a API Hodle e confirmar o status final. Veja o [checklist de validação](docs/testing/WHATSAPP_AUTO_MODE_CHECKLIST.md), [guia Hodle](docs/integrations/HODLE.md) e a [documentação oficial de depósitos](https://docs.hodle.com.br/docs/deposit-asset) e [webhooks](https://docs.hodle.com.br/docs/webhooks).
+| Comando | Ação |
+|---|---|
+| `/auto status` | Mostra se a prospecção está ligada, pausada ou parada e resume a operação |
+| `/auto on` | Ativa a prospecção automática |
+| `/auto off` | Desativa novas prospecções; não cancela contratos nem lembretes de cobrança |
+| `/auto pause` | Pausa temporariamente a prospecção |
+| `/auto resume` | Retoma a prospecção após uma pausa |
+| `/auto stop` | Aciona a parada de segurança (kill switch); exige revisão antes de reativar |
+| `/auto report` | Solicita o relatório da operação, quando habilitado no gateway |
 
-### APIs, MCP e Skills pelo painel
+O comando `/auto` sem argumento encaminha a solicitação ao controlador do Auto Mode. Os demais comandos do agente continuam disponíveis quando a prospecção está desligada.
 
-- **Integrações:** configure NVIDIA, Hodle e SMTP nas telas próprias; cadastre APIs e serviços adicionais em **Workspace IA → APIs e serviços**.
-- **MCP:** cadastre URL e nome, conecte OAuth quando o servidor exigir e remova conexões pelo Workspace.
-- **Skills:** instale, consulte e remova Skills pela interface.
-- O cadastro genérico guarda metadados e segredos protegidos, mas não transforma qualquer endpoint em conector funcional: cada serviço precisa de adaptador e teste específico.
+### O que o agente pode fazer
+
+1. **Encontrar oportunidades:** pesquisar empresas por meio do Google Places configurado no painel e registrar os dados no CRM. Encontrar um telefone ou e-mail público não significa que existe consentimento para marketing.
+2. **Preparar o contato:** organizar a oportunidade, sugerir uma abordagem e preparar mensagem para WhatsApp ou e-mail. O primeiro contato só pode ser enviado quando houver permissão/base legal documentada e aprovação individual do proprietário.
+3. **Criar o site:** gerar um site estático responsivo com dados e meios de contato do cliente e disponibilizar uma prévia local.
+4. **Publicar:** enviar o site à Vercel após aprovação. O endereço de publicação pode ser usado enquanto o domínio próprio do cliente é configurado.
+5. **Configurar domínio:** a decisão de arquitetura é **domínio do cliente**. O cliente mantém a titularidade e delega somente o acesso DNS necessário. Alterações Cloudflare ficam limitadas à zona autorizada e exigem aprovação sensível; não solicite a senha principal do registrador.
+6. **Configurar e-mail:** estratégia **both**. Quando o provedor do cliente permitir, o NexCode pode provisionar a caixa (por exemplo, cPanel) e entregar instruções/credenciais iniciais por canal configurado. Quando a criação exigir validação, compra ou ação do titular, o fluxo será assistido/manual. A criação e a entrega de credenciais exigem aprovação; o cliente deve trocar a senha inicial.
+7. **Cadastrar o cliente:** registrar contato, aceite, plano, vencimento, canais autorizados e histórico no CRM. O aceite do plano e o consentimento para cada canal de cobrança são registrados separadamente.
+8. **Cobrar e atender:** acompanhar faturas, pagamentos, solicitações e histórico. O agente pode responder e executar tarefas solicitadas dentro das permissões configuradas; ações sensíveis continuam sujeitas à aprovação.
+
+### Cobranças e lembretes independentes
+
+As cobranças dos contratos ativos não dependem do comando `/auto on`. Ao cadastrar um cliente com contrato ativo e consentimentos necessários, o worker agenda os lembretes de renovação, incluindo o aviso três dias antes do vencimento (D-3). O lembrete é enviado somente pelos canais para os quais o cliente deu consentimento e que estejam configurados.
+
+A integração prioritária de pagamento é **Hodle**, com verificação de webhook e reconciliação pela API antes de marcar uma fatura como paga. A ativação depende de KYC, habilitação de Pix de terceiros, credenciais e validação controlada. Asaas é uma alternativa opcional, não o provedor padrão.
+
+### Aprovações e proteção
+
+A política definida para o projeto é **aprovações sensíveis**. Publicação de sites, alterações DNS, criação de caixas postais, primeiro contato comercial e outras ações com efeito externo devem aparecer na fila de aprovações do painel. Revise o destinatário, o conteúdo, o domínio/zona e o serviço antes de aprovar. A aprovação de primeiro contato comercial deve ser feita no painel, não por um simples `/approve` no WhatsApp.
+
+### APIs, MCP, Skills e serviços pelo painel
+
+O painel privado é o local de configuração das integrações. Adicione credenciais e serviços em **APIs e serviços**, cadastre conexões MCP e instale Skills pela interface. O cadastro de uma chave ou URL não garante que qualquer serviço funcione automaticamente: cada provedor precisa de adaptador, permissões e testes específicos.
+
+| Serviço | Uso no fluxo |
+|---|---|
+| Google Places | Descoberta de empresas e oportunidades |
+| Hodle | Cobrança Pix→cripto e reconciliação de pagamento |
+| Vercel | Publicação de sites gerados |
+| Cloudflare | DNS na zona autorizada do cliente |
+| cPanel UAPI | Criação de caixas de e-mail quando suportada |
+| SMTP / Resend | Envio de e-mails e entrega de instruções |
+| WhatsApp Baileys | Canal privado do proprietário e mensagens autorizadas |
+| Meshy | Geração de modelos 3D no Creative Studio |
+| Canva Connect | Integração OAuth ainda pendente |
+| Google Workspace Admin SDK | Provisionamento Google Workspace ainda pendente |
+
+O Creative Studio também permite preparar tarefas de geração 3D via Meshy; a execução depende de chave, créditos e disponibilidade do provedor. A geração atual não equivale a um pipeline completo de modelagem, rigging ou renderização profissional.
+
+Consulte o [guia operacional de entrega comercial](docs/operations/BUSINESS_FULFILLMENT.md), o [inventário de conectores](docs/integrations/AUTO_MODE_CONNECTORS.md), a [arquitetura do Auto Mode](docs/architecture/AUTO_MODE.md) e o [guia de cobrança Hodle](docs/integrations/HODLE.md).
 
 ## Web Intelligence & Creative Studio
 
@@ -479,6 +518,8 @@ Comandos principais:
 | `pnpm typecheck` | Verificação de tipos dos pacotes |
 | `pnpm check:web` | Verifica a sintaxe dos arquivos JavaScript do workspace Web |
 | `pnpm check:fulfillment` | Verifica sintaxe e executa testes de site, DNS, Vercel, Meshy e aprovações comerciais |
+| `npm install --prefix apps/whatsapp` | Instala as dependências do gateway WhatsApp (pacote separado do workspace pnpm) |
+| `pnpm start:whatsapp` | Inicia o gateway WhatsApp, pareamento QR e lembretes de contratos ativos |
 | `pnpm start:web` | Inicia o workspace Web |
 | `pnpm dev:web` | Inicia o workspace Web em modo watch |
 | `pnpm start:cli` | Inicia a CLI compilada com Bun |
