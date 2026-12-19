@@ -287,7 +287,7 @@ export function createHodleBillingHandler({ store, settings = {}, env = process.
       payment.payload,
       "",
       "Se já efetuou o pagamento, desconsidere esta mensagem."
-    ].filter(Boolean).join("\\n");
+    ].filter(Boolean).join("\n");
     const result = await requestJson(fetchImpl, "https://api.resend.com/emails", {
       method: "POST",
       headers: { authorization: "Bearer " + env.RESEND_API_KEY, "idempotency-key": "nexcode-hodle-" + invoice.id + "-email" },
