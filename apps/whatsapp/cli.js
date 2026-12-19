@@ -314,7 +314,7 @@ bridgeServer=createServer(async(req,res)=>{
 bridgeServer.on("error",error=>log("Bridge local indisponível; notificações Auto Mode poderão tentar novamente: "+error.message));
 await new Promise((resolve,reject)=>{bridgeServer.once("error",reject);bridgeServer.listen(BRIDGE_PORT,"127.0.0.1",()=>{const address=bridgeServer.address();process.env.NEXCODE_WHATSAPP_BRIDGE_URL="http://127.0.0.1:"+address.port;process.env.NEXCODE_WHATSAPP_BRIDGE_TOKEN=bridgeToken;log("Bridge local de notificações ativa em 127.0.0.1:"+address.port+".");resolve()})});
 
-await startAgent();
+try { await startAgent(); } catch (error) { bridgeServer.close(); throw error; }
 const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
 
 sock = makeWASocket({
