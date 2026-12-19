@@ -20,7 +20,7 @@ await chmod(HOME,0o700);
 await mkdir(MODEL_DIR,{recursive:true,mode:0o700});
 const cf=join(HOME,"config.json"),mf=join(HOME,"memory.json"),sd=join(HOME,"skills");
 await mkdir(sd,{recursive:true,mode:0o700});
-const read=async(p,d)=>{try{return JSON.parse(await readFile(p,"utf8"))}catch{return d}};
+const read=async(p,d)=>{try{return JSON.parse(await readFile(p,"utf8"))}catch(error){if(error.code==="ENOENT")return d;throw error}};
 const secretKeyPath=join(HOME,"secrets.key");
 let secretKey;
 try{secretKey=await readFile(secretKeyPath)}catch(error){if(error.code!=="ENOENT")throw error;secretKey=randomBytes(32);try{await writeFile(secretKeyPath,secretKey,{flag:"wx",mode:0o600})}catch(createError){if(createError.code!=="EEXIST")throw createError;secretKey=await readFile(secretKeyPath)}}
@@ -28,7 +28,7 @@ if(secretKey.length!==32)throw Error("A chave local de criptografia do NexCode e
 await chmod(secretKeyPath,0o600);
 function encryptSecret(value){const iv=randomBytes(12),cipher=createCipheriv("aes-256-gcm",secretKey,iv),encrypted=Buffer.concat([cipher.update(String(value),"utf8"),cipher.final()]);return{__nexcodeSecret:"aes-256-gcm",iv:iv.toString("base64"),tag:cipher.getAuthTag().toString("base64"),data:encrypted.toString("base64")}}
 function decryptSecret(value){const decipher=createDecipheriv("aes-256-gcm",secretKey,Buffer.from(value.iv,"base64"));decipher.setAuthTag(Buffer.from(value.tag,"base64"));return Buffer.concat([decipher.update(Buffer.from(value.data,"base64")),decipher.final()]).toString("utf8")}
-const SECRET_FIELDS=new Set(["secret","apiKey","api_key","accessToken","access_token","refreshToken","refresh_token","clientSecret","client_secret","password","token","nvidiaApiKey","imageApiKey","tavilyKey","braveSearchKey","replicateApiKey","pass"]);
+const SECRET_FIELDS=new Set(["secret","apiKey","api_key","accessToken","access_token","refreshToken","refresh_token","clientSecret","client_secret","password","token","nvidiaApiKey","imageApiKey","tavilyKey","braveSearchKey","replicateApiKey","pass","authorization","Authorization","x-api-key","X-API-Key","api-key","cookie","Cookie","set-cookie","Set-Cookie"]);
 function transformSecrets(value,mode){if(Array.isArray(value))return value.map(item=>transformSecrets(item,mode));if(!value||typeof value!=="object")return value;if(value.__nexcodeSecret==="aes-256-gcm")return mode==="decrypt"?decryptSecret(value):value;const out={};for(const [key,item] of Object.entries(value)){if(SECRET_FIELDS.has(key)&&item){if(mode==="encrypt"&&typeof item==="string")out[key]=encryptSecret(item);else if(mode==="decrypt"&&typeof item==="object")out[key]=decryptSecret(item);else out[key]=item}else out[key]=transformSecrets(item,mode)}return out}
 function hasPlainSecrets(value){if(Array.isArray(value))return value.some(hasPlainSecrets);if(!value||typeof value!=="object"||value.__nexcodeSecret==="aes-256-gcm")return false;return Object.entries(value).some(([key,item])=>(SECRET_FIELDS.has(key)&&typeof item==="string"&&item.length>0)||hasPlainSecrets(item))}
 const storedCfg=await read(cf,{baseUrl:"https://api.openai.com/v1",model:"",apiKey:"",autonomy:false,mcp:[],models:[]}),needsSecretMigration=hasPlainSecrets(storedCfg);
@@ -72,10 +72,10 @@ const save=async()=>{await writeFile(cf,JSON.stringify(transformSecrets(cfg,"enc
 if(needsSecretMigration)await save();
 const clientFile=join(HOME,"clients.json");
 const readClients=async()=>{const items=await read(clientFile,[]);return Array.isArray(items)?items:[]};
-const saveClients=async items=>writeFile(clientFile,JSON.stringify(items,null,2),{mode:0o600});
+const saveClients=async items=>{await writeFile(clientFile,JSON.stringify(items,null,2),{mode:0o600});await chmod(clientFile,0o600)};
 const workflowFile=join(HOME,"workflows.json");
-const readWorkflows=async()=>{const value=await read(workflowFile,[]);return Array.isArray(value)?value:[]};
-const saveWorkflows=async items=>writeFile(workflowFile,JSON.stringify(items,null,2),{mode:0o600});
+const readWorkflows=async()=>{const value=transformSecrets(await read(workflowFile,[]),"decrypt");return Array.isArray(value)?value:[]};
+const saveWorkflows=async items=>{await writeFile(workflowFile,JSON.stringify(transformSecrets(items,"encrypt"),null,2),{mode:0o600});await chmod(workflowFile,0o600)};
 async function runWorkflow(flow,input){
  const nodes=Array.isArray(flow.nodes)?flow.nodes:[],edges=Array.isArray(flow.edges)?flow.edges:[];
  if(!nodes.length||nodes.length>100)throw Error("O fluxo precisa ter entre 1 e 100 nós.");
