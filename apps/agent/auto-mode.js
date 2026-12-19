@@ -382,6 +382,21 @@ export function createAutoModeStore({
     getLead(id) {
       return publicRow(db.prepare("SELECT * FROM leads WHERE id=?").get(String(id || "")));
     },
+    updateLeadContact(id, input = {}, actor = "owner") {
+      const lead = db.prepare("SELECT * FROM leads WHERE id=?").get(String(id || ""));
+      if (!lead) throw new Error("Lead não encontrado.");
+      if (lead.contact_permission === "opted_out" || lead.opt_out_at) throw new Error("Este lead solicitou opt-out e não pode ser reativado por esta tela.");
+      const permission = String(input.contactPermission || "unknown");
+      const evidence = String(input.contactPermissionEvidence || "").trim().slice(0, 1000);
+      if (!["unknown", "consented", "documented_legitimate_interest"].includes(permission)) throw new Error("Permissão de contato inválida.");
+      if (permission !== "unknown" && !evidence) throw new Error("Registre a evidência da permissão antes de autorizar contato.");
+      const email = String(input.contactEmail || "").trim().slice(0, 254) || null;
+      const phone = String(input.contactPhone || "").replace(/\D/g, "").slice(0, 20) || null;
+      db.prepare("UPDATE leads SET contact_name=?, contact_email=?, contact_phone=?, contact_permission=?, contact_permission_evidence=?, updated_at=? WHERE id=?")
+        .run(String(input.contactName || "").trim().slice(0, 180) || null, email, phone, permission, evidence || null, isoNow(), lead.id);
+      audit(actor, "lead.contact_permission_updated", "lead", lead.id, { permission, hasEvidence: Boolean(evidence) });
+      return this.getLead(lead.id);
+    },
     optOutLead(id, actor = "owner") {
       const lead = db.prepare("SELECT * FROM leads WHERE id=?").get(String(id || ""));
       if (!lead) throw new Error("Lead não encontrado.");
