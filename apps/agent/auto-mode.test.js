@@ -145,11 +145,13 @@ describe("billing consent controls", () => {
       billingConsent: true, billingChannels: ["email", "whatsapp"]
     });
     expect(client.phone).toBe("5562999990000");
+    const lead = store.createLead({ companyName: "Lead de teste", sourceUrl: "https://example.org", opportunityReason: "Contato autorizado", contactPhone: "+55 62 99999-0000", contactPermission: "consented", contactPermissionEvidence: "Consentimento documentado." });
     const result = store.withdrawWhatsAppConsent("55 62 99999-0000");
-    expect(result.updated).toBe(1);
+    expect(result.updated).toBe(2);
     const updated = store.listClients().find(item => item.id === client.id);
     expect(updated.billing_consent).toBe(true);
     expect(updated.billing_channels).toEqual(["email"]);
+    expect(store.getLead(lead.id).contact_permission).toBe("opted_out");
     store.close();
   });
 });
