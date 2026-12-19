@@ -412,6 +412,58 @@ export function createAutoModeStore({
       const safeLimit = Math.max(1, Math.min(300, Number(limit) || 100));
       return db.prepare("SELECT * FROM invoices ORDER BY due_at DESC LIMIT ?").all(safeLimit);
     },
+    getInvoiceContext(invoiceId) {
+      const row = db.prepare(`SELECT i.*, c.client_id, c.description AS contract_description,
+        cl.name AS client_name, cl.email AS client_email, cl.phone AS client_phone,
+        cl.billing_consent, cl.billing_channels_json, cl.asaas_customer_id, cl.status AS client_status
+        FROM invoices i JOIN contracts c ON c.id=i.contract_id
+        JOIN clients cl ON cl.id=c.client_id WHERE i.id=?`).get(String(invoiceId || ""));
+      if (!row) return null;
+      return { ...row, billing_consent: Boolean(row.billing_consent), billing_channels: parseJson(row.billing_channels_json) };
+    },
+    setAsaasCustomerId(clientId, providerCustomerId) {
+      if (!clientId || !providerCustomerId) throw new Error("IDs do cliente e do provedor são obrigatórios.");
+      db.prepare("UPDATE clients SET asaas_customer_id=?, updated_at=? WHERE id=?")
+        .run(String(providerCustomerId).slice(0, 120), isoNow(), clientId);
+      return db.prepare("SELECT id, name, asaas_customer_id FROM clients WHERE id=?").get(clientId) || null;
+    },
+    setInvoicePaymentData(invoiceId, payment) {
+      if (!payment?.providerReference) throw new Error("Referência de pagamento do provedor é obrigatória.");
+      db.prepare(`UPDATE invoices SET status='awaiting_payment', provider_reference=?,
+        payment_url=?, pix_payload=?, pix_encoded_image=? WHERE id=? AND status<>'paid'`)
+        .run(String(payment.providerReference).slice(0, 160), payment.paymentUrl || null,
+          payment.pixPayload || null, payment.pixEncodedImage || null, invoiceId);
+      return db.prepare("SELECT * FROM invoices WHERE id=?").get(invoiceId) || null;
+    },
+    claimBillingDelivery(invoiceId, channel) {
+      const now = Date.now(), nowIso = isoNow();
+      const existing = db.prepare("SELECT * FROM billing_deliveries WHERE invoice_id=? AND channel=?").get(invoiceId, channel);
+      if (existing?.status === "sent") return false;
+      if (existing?.status === "sending" && now - new Date(existing.updated_at).getTime() < 2 * 60 * 1000) return false;
+      if (existing) {
+        db.prepare("UPDATE billing_deliveries SET status='sending', attempts=attempts+1, updated_at=? WHERE id=?")
+          .run(nowIso, existing.id);
+      } else {
+        db.prepare(`INSERT OR IGNORE INTO billing_deliveries(id, invoice_id, channel, status, attempts, updated_at)
+          VALUES (?, ?, ?, 'sending', 1, ?)`).run(randomUUID(), invoiceId, channel, nowIso);
+      }
+      return true;
+    },
+    finishBillingDelivery(invoiceId, channel, { providerMessageId, error } = {}) {
+      const status = error ? "retry" : "sent";
+      db.prepare("UPDATE billing_deliveries SET status=?, provider_message_id=?, updated_at=?, sent_at=? WHERE invoice_id=? AND channel=?")
+        .run(status, providerMessageId ? String(providerMessageId).slice(0, 240) : null, isoNow(), error ? null : isoNow(), invoiceId, channel);
+      audit("billing-worker", error ? "billing.delivery_failed" : "billing.delivery_sent", "invoice", invoiceId, { channel, error: error ? String(error).slice(0, 500) : undefined });
+    },
+    hasProviderEvent(provider, eventId) {
+      return Boolean(db.prepare("SELECT 1 AS found FROM provider_events WHERE provider=? AND id=?").get(provider, eventId));
+    },
+    recordProviderEvent(provider, eventId, eventType, resourceId) {
+      if (!provider || !eventId) throw new Error("Identificador de evento do provedor é obrigatório.");
+      const result = db.prepare("INSERT OR IGNORE INTO provider_events(id, provider, event_type, resource_id, processed_at) VALUES (?, ?, ?, ?, ?)")
+        .run(String(eventId), String(provider), String(eventType || ""), resourceId ? String(resourceId) : null, isoNow());
+      return result.changes === 1;
+    },
     recordVerifiedPayment({ invoiceId, providerReference, amountCents, verified = false }, actor = "payment-webhook") {
       if (verified !== true) throw new Error("Pagamento só pode ser registrado após validação criptográfica do provedor.");
       const invoice = db.prepare("SELECT * FROM invoices WHERE id=?").get(String(invoiceId || ""));
@@ -430,6 +482,7 @@ export function createAutoModeStore({
         audit(actor, "invoice.paid", "invoice", invoice.id, { providerReference, amountCents, nextDue });
         db.exec("COMMIT");
       } catch (error) { db.exec("ROLLBACK"); throw error; }
+      scheduleBillingReminders();
       return publicRow(db.prepare("SELECT * FROM invoices WHERE id=?").get(invoice.id));
     },
     requestApproval(input, actor = "owner") {
