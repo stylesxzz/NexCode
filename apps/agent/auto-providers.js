@@ -107,9 +107,6 @@ export function createAsaasBillingHandler({ store, env = process.env, fetchImpl 
   }
 
   async function sendEmail(invoice, payment) {
-    if (!env.RESEND_API_KEY || !env.NEXCODE_EMAIL_FROM || !invoice.client_email) {
-      throw new Error("E-mail de cobrança não está pronto: configure RESEND_API_KEY, NEXCODE_EMAIL_FROM e o e-mail do cliente.");
-    }
     const subject = "Cobrança NexCode — R$ " + money(invoice.amount_cents);
     const text = [
       "Olá " + invoice.client_name + ",",
@@ -117,62 +114,69 @@ export function createAsaasBillingHandler({ store, env = process.env, fetchImpl 
       "Este é o lembrete do serviço: " + (invoice.contract_description || "Serviço NexCode") + ".",
       "Valor: R$ " + money(invoice.amount_cents),
       "Vencimento: " + day(invoice.due_at),
-      payment.invoiceUrl ? "Link seguro para pagamento: " + payment.invoiceUrl : "",
+      payment.invoiceUrl ? "Link seguro: " + payment.invoiceUrl : "",
       "",
       "Pix Copia e Cola:",
       payment.payload,
       "",
       "Se já efetuou o pagamento, desconsidere esta mensagem."
-    ].filter(Boolean).join("\n");
+    ].filter(Boolean).join("\\n");
+    const smtp = settings.email || {};
+    if (env.NEXCODE_WHATSAPP_BRIDGE_URL && env.NEXCODE_WHATSAPP_BRIDGE_TOKEN && smtp.host && smtp.user && smtp.pass && smtp.from) {
+      const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\\/$/, "") + "/send-email", {
+        method: "POST",
+        headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": "nexcode-hodle-" + invoice.id + "-email" },
+        body: { email: smtp, to: invoice.client_email, subject, text }
+      });
+      if (!result.id) throw new Error("O gateway SMTP local não retornou o identificador do e-mail.");
+      return result.id;
+    }
+    if (!env.RESEND_API_KEY || !env.NEXCODE_EMAIL_FROM || !invoice.client_email) {
+      throw new Error("E-mail automático não configurado. Cadastre SMTP no painel ou Resend no registro de serviços.");
+    }
     const result = await requestJson(fetchImpl, "https://api.resend.com/emails", {
       method: "POST",
-      headers: { authorization: "Bearer " + env.RESEND_API_KEY, "idempotency-key": "nexcode-billing-" + invoice.id + "-email" },
-      body: {
-        from: env.NEXCODE_EMAIL_FROM,
-        to: [invoice.client_email],
-        subject,
-        text
-      }
+      headers: { authorization: "Bearer " + env.RESEND_API_KEY, "idempotency-key": "nexcode-hodle-" + invoice.id + "-email" },
+      body: { from: env.NEXCODE_EMAIL_FROM, to: [invoice.client_email], subject, text }
     });
     if (!result.id) throw new Error("Resend não retornou o identificador do e-mail.");
     return result.id;
   }
-
   async function sendWhatsApp(invoice, payment) {
-    const version = String(env.WHATSAPP_GRAPH_API_VERSION || "v23.0");
-    const phoneNumberId = env.WHATSAPP_PHONE_NUMBER_ID;
-    const accessToken = env.WHATSAPP_CLOUD_ACCESS_TOKEN;
-    const templateName = env.WHATSAPP_TEMPLATE_BILLING;
-    if (!phoneNumberId || !accessToken || !templateName || !invoice.client_phone) {
-      throw new Error("WhatsApp Cloud não está pronto: configure número, token, template de cobrança e telefone do cliente.");
+    const text = [
+      "Olá " + invoice.client_name + "!",
+      "Lembrete de cobrança do serviço: " + (invoice.contract_description || "Serviço NexCode") + ".",
+      "Valor: R$ " + money(invoice.amount_cents),
+      "Vencimento: " + day(invoice.due_at),
+      payment.invoiceUrl ? "Link seguro: " + payment.invoiceUrl : "",
+      "Se já pagou, desconsidere. Para cancelar lembretes, responda SAIR."
+    ].filter(Boolean).join("\\n");
+    if (env.NEXCODE_WHATSAPP_BRIDGE_URL && env.NEXCODE_WHATSAPP_BRIDGE_TOKEN) {
+      const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\\/$/, "") + "/send-whatsapp", {
+        method: "POST",
+        headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": "nexcode-hodle-" + invoice.id + "-whatsapp" },
+        body: { to: invoice.client_phone, text, pixPayload: payment.payload, invoiceUrl: payment.invoiceUrl }
+      });
+      if (!result.id) throw new Error("O gateway Baileys não retornou o identificador da mensagem.");
+      return result.id;
     }
-    const parameters = [
-      invoice.client_name,
-      "R$ " + money(invoice.amount_cents),
-      day(invoice.due_at),
-      payment.invoiceUrl || payment.payload,
-      payment.payload
-    ].map(value => ({ type: "text", text: safeText(value) }));
+    const version = String(env.WHATSAPP_GRAPH_API_VERSION || "v23.0");
+    const phoneNumberId = env.WHATSAPP_PHONE_NUMBER_ID, accessToken = env.WHATSAPP_CLOUD_ACCESS_TOKEN, templateName = env.WHATSAPP_TEMPLATE_BILLING;
+    if (!phoneNumberId || !accessToken || !templateName || !invoice.client_phone) {
+      throw new Error("WhatsApp não configurado. Conecte o gateway pessoal ou configure WhatsApp Cloud.");
+    }
+    const parameters = [invoice.client_name, "R$ " + money(invoice.amount_cents), day(invoice.due_at), payment.invoiceUrl || payment.payload, payment.payload]
+      .map(value => ({ type: "text", text: safeText(value) }));
     const result = await requestJson(fetchImpl, "https://graph.facebook.com/" + encodeURIComponent(version) + "/" + encodeURIComponent(phoneNumberId) + "/messages", {
       method: "POST",
       headers: { authorization: "Bearer " + accessToken },
-      body: {
-        messaging_product: "whatsapp",
-        recipient_type: "individual",
-        to: String(invoice.client_phone).replace(/\D/g, ""),
-        type: "template",
-        template: {
-          name: templateName,
-          language: { code: String(env.WHATSAPP_TEMPLATE_LANGUAGE || "pt_BR") },
-          components: [{ type: "body", parameters }]
-        }
-      }
+      body: { messaging_product: "whatsapp", recipient_type: "individual", to: String(invoice.client_phone).replace(/\\D/g, ""), type: "template",
+        template: { name: templateName, language: { code: String(env.WHATSAPP_TEMPLATE_LANGUAGE || "pt_BR") }, components: [{ type: "body", parameters }] } }
     });
     const messageId = result.messages?.[0]?.id;
     if (!messageId) throw new Error("WhatsApp Cloud não retornou o identificador da mensagem.");
     return messageId;
   }
-
   return async ({ invoiceId }) => {
     const invoice = store.getInvoiceContext(invoiceId);
     if (!invoice) throw new Error("Cobrança ou contrato não encontrado.");
