@@ -2,7 +2,7 @@
 
 Este inventário foi preparado para as decisões aprovadas: domínio pertence ao cliente; e-mail deve ser provisionado automaticamente quando possível e de forma assistida nos demais casos; ações sensíveis exigem aprovação do proprietário.
 
-> Estado do código em 19/12/2026: a base persistente de Auto Mode, fila, agendador, CRM mínimo, contratos, aprovações e APIs locais estão em `apps/agent/auto-mode.js` e `apps/agent/server.js`. Foi adicionado um adaptador opcional de cobrança Asaas Pix + envio Resend/WhatsApp Cloud em `apps/agent/auto-providers.js`, com webhook público autenticado em `/webhooks/asaas`. O adaptador só registra o worker quando `ASAAS_API_KEY` existe e só entrega em canais para os quais há configuração e consentimento. A integração precisa ser validada em Sandbox antes da produção. Também foi adicionada descoberta de leads via Google Places API (New), com auditoria PageSpeed opcional, deduplicação e limite diário. Leads são gravados com `contactPermission: unknown`; isso NÃO habilita contato automático. Prospecção já pode descobrir empresas, mas envio comercial, publicação de sites, DNS, e-mail corporativo, Canva, 3D e vídeo continuam dependendo dos adaptadores seguintes. A presença de variáveis no modelo não significa que o serviço já está conectado.
+> Estado do código em 19/12/2026: a base persistente de Auto Mode, fila, agendador, CRM mínimo, contratos, aprovações e APIs locais estão em `apps/agent/auto-mode.js` e `apps/agent/server.js`. Foi adicionado um adaptador opcional de cobrança Asaas Pix + envio Resend/WhatsApp Cloud em `apps/agent/auto-providers.js`, com webhook público autenticado em `/webhooks/asaas`. O adaptador só registra o worker quando `ASAAS_API_KEY` existe e só entrega em canais para os quais há configuração e consentimento. A integração precisa ser validada em Sandbox antes da produção. Também foi adicionada descoberta de leads via Google Places API (New), com auditoria PageSpeed opcional, deduplicação e limite diário. Leads são gravados com `contactPermission: unknown`; isso NÃO habilita contato automático. A branch de entrega comercial adiciona primeiro contato sujeito a consentimento documentado e aprovação individual, geração de site estático, publicação Vercel aprovada, DNS Cloudflare com escopo de zona, provisionamento cPanel + Resend aprovado e geração Meshy text-to-3D. Canva OAuth, Google Workspace Admin SDK, CRM externo, CMS multi-página e pipeline 3D/Blender avançado continuam pendentes. A presença de uma integração cadastrada não significa que as credenciais estão conectadas ou que a conta externa foi validada.
 
 ## 1. Stack mínima recomendada
 
@@ -12,7 +12,7 @@ Este inventário foi preparado para as decisões aprovadas: domínio pertence ao
 | Banco e fila | SQLite local inicialmente; PostgreSQL/Neon quando houver múltiplos workers ou host distribuído | Leads, clientes, contratos, faturas, aprovações, jobs e auditoria | Alta |
 | Descoberta de empresas | Google Places API (New) + pesquisa web com Tavily ou Brave | Encontrar empresas e registrar origem/website; não equivale a autorização para marketing | Alta |
 | CRM | CRM interno do NexCode; HubSpot opcional | Etapas de vendas, contatos, propostas e histórico | Alta |
-| Cobranças BRL | Asaas API | Pix, boleto, cartão, assinaturas e webhooks; avaliar Pix Automático mediante autorização do pagador | Alta |
+| Cobranças BRL | Hodle API (prioritária) e Asaas opcional | Depósitos Pix/cripto e reconciliação Hodle; Asaas como fallback configurado separadamente | Alta |
 | E-mail transacional | Resend API | Enviar avisos de cobrança, propostas e mensagens de serviço com rastreabilidade | Alta |
 | WhatsApp comercial | WhatsApp Business Platform Cloud API (Meta) | Contato e atendimento comercial autorizado, templates e webhooks | Alta |
 | DNS | Cloudflare API | Configurar A, AAAA, CNAME, TXT e MX em zonas autorizadas pelo cliente | Alta |
@@ -145,3 +145,8 @@ O processo já usa `NEXCODE_AUTO_MODE_DB` e `NEXCODE_AUTO_MODE_INTERVAL_MS`. `GO
 - Registro.br EPP: https://registro.br/tecnologia/provedores-de-hospedagem/epp
 - MCP specification: https://modelcontextprotocol.io/specification/
 - Playwright MCP: https://github.com/microsoft/playwright-mcp
+
+
+## 7. Estado da entrega comercial
+
+Consulte [BUSINESS_FULFILLMENT.md](../operations/BUSINESS_FULFILLMENT.md) para configuração exata de Vercel, Cloudflare, cPanel, Resend e Meshy, e para as limitações e verificações de produção. Os adaptadores exigem credenciais e consentimentos do proprietário/cliente; CI não valida contas externas.
