@@ -525,7 +525,7 @@ sock.ev.on("messages.upsert", async ({ messages, type }) => {
     const fromOwner = senderAllowed(message, sock.user?.id);
     if (!fromOwner) {
       if (ownerAllowed && /^(sair|parar|cancelar|stop|unsubscribe)$/i.test(String(textMessage).trim())) {
-        const phone = jid.split("@")[0].split(":")[0].replace(/\\D/g, "");
+        const phone = jid.split("@")[0].split(":")[0].replace(/\D/g, "");
         try {
           const result = await agentApi("/api/auto/consent/withdraw", "POST", { phone });
           await sendText(sock, jid, result.updated ? "Cancelamento confirmado. Você não receberá novos lembretes de cobrança pelo WhatsApp." : "Não há lembretes de cobrança ativos para este número.");
