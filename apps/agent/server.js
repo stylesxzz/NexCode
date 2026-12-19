@@ -11,7 +11,7 @@ import { listBookmarks, addBookmark, removeBookmark, refreshBookmark, refreshAll
 import { handleCreativeRequest } from "./creative-web.js";
 import { analyzeNvidiaMedia, createHodleDeposit, getHodleDeposit } from "./integrations.js";
 import { createAutoModeStore, handleAutoCommand, isSensitiveAutoAction } from "./auto-mode.js";
-import { createAsaasBillingHandler, createHodleBillingHandler, verifyHodleWebhookSignature, reconcileHodlePaymentEvent } from "./auto-providers.js";
+import { createAsaasBillingHandler, createHodleBillingHandler, createOutreachHandler, verifyHodleWebhookSignature, reconcileHodlePaymentEvent } from "./auto-providers.js";
 import { createProspectingHandler } from "./auto-prospecting.js";
 
 const ROOT=resolve(fileURLToPath(new URL("../../",import.meta.url))), WEB=join(ROOT,"apps/web"), HOME=join(homedir(),".nexcode"), MODEL_DIR=join(HOME,"models"); let PORT=+(process.env.NEXCODE_PORT||4173); const WORK=resolve(process.env.NEXCODE_WORKSPACE||process.argv[2]||process.cwd());
@@ -51,6 +51,8 @@ function refreshAutoHandlers(){
  if(hodleBillingHandler)autoMode.addHandler("billing.reminder",hodleBillingHandler);
  else if(process.env.NEXCODE_BILLING_PROVIDER==="asaas"&&notificationChannelReady){const asaasBillingHandler=createAsaasBillingHandler({store:autoMode,env:billingEnv,settings:{email:cfg.email||{}}});if(asaasBillingHandler)autoMode.addHandler("billing.reminder",asaasBillingHandler);else autoMode.removeHandler("billing.reminder")}
  else autoMode.removeHandler("billing.reminder");
+ if(emailChannelReady||whatsappChannelReady)autoMode.addHandler("outreach.send",createOutreachHandler({store:autoMode,env:billingEnv,settings:{email:cfg.email||{}}}));
+ else autoMode.removeHandler("outreach.send");
  if(cfg.hodle?.apiKey||process.env.HODLE_API_KEY)autoMode.addHandler("billing.hodle_webhook",async ({event})=>reconcileHodlePaymentEvent({event,settings:{...(cfg.hodle||{}),apiKey:cfg.hodle?.apiKey||process.env.HODLE_API_KEY,publicUrl:cfg.publicUrl||""},store:autoMode}));
  else autoMode.removeHandler("billing.hodle_webhook");
 }
@@ -437,6 +439,7 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
   if(u.pathname==="/api/auto/commands"&&req.method==="POST"){const b=await body(req),reply=await handleAutoCommand(autoMode,b.command);if(reply===null)return send(res,400,{error:"Comando inválido. Use /auto [on|off|pause|resume|stop|status|report]."});return send(res,200,{reply,status:autoMode.getStatus()})}
   if(u.pathname==="/api/auto/leads"&&req.method==="GET"){const status=u.searchParams.get("status")||undefined;return send(res,200,{items:autoMode.listLeads({status,limit:u.searchParams.get("limit")})})}
   if(u.pathname==="/api/auto/leads"&&req.method==="POST"){const b=await body(req);return send(res,201,{lead:autoMode.createLead(b,"local-owner")})}
+  if(u.pathname==="/api/auto/outreach/approval"&&req.method==="POST"){const b=await body(req),lead=autoMode.getLead(b.leadId),channel=String(b.channel||""),subject=String(b.subject||"").trim().slice(0,180),message=String(b.message||"").trim().slice(0,5000);if(!lead)throw Error("Lead não encontrado.");if(!["consented","documented_legitimate_interest"].includes(lead.contact_permission)||!lead.contact_permission_evidence||lead.opt_out_at)throw Error("Contato bloqueado: registre consentimento ou base documentada antes de solicitar aprovação.");if(channel==="email"&&!lead.contact_email)throw Error("Lead sem e-mail cadastrado.");if(channel==="whatsapp"&&!lead.contact_phone)throw Error("Lead sem telefone cadastrado.");if(!["email","whatsapp"].includes(channel)||!message)throw Error("Informe canal e mensagem válidos.");const approval=autoMode.requestApproval({action:"outreach.send",risk:"sensitive",summary:"Enviar primeiro contato por "+channel+" para "+lead.company_name,details:{leadId:lead.id,channel,subject,message}},"local-owner");return send(res,201,{approval})}
   if(u.pathname==="/api/auto/clients"&&req.method==="GET")return send(res,200,{items:autoMode.listClients({limit:u.searchParams.get("limit")})})
   if(u.pathname==="/api/auto/clients"&&req.method==="POST"){const b=await body(req);return send(res,201,{client:autoMode.createClient(b,"local-owner")})}
   if(u.pathname==="/api/auto/consent/withdraw"&&req.method==="POST"){const b=await body(req),phone=String(b.phone||"").replace(/\D/g,"");const autoResult=autoMode.withdrawWhatsAppConsent(phone,"whatsapp-client"),legacy=await readClients();let legacyUpdated=0;for(const client of legacy){if(String(client.phone||"").replace(/\D/g,"")===phone){client.consentWhatsApp=false;client.updatedAt=new Date().toISOString();legacyUpdated++}}if(legacyUpdated)await saveClients(legacy);return send(res,200,{updated:autoResult.updated+legacyUpdated,phone})}
