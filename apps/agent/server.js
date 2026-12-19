@@ -489,6 +489,14 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
       const phoneId=String(item.account||"").trim();if(!secret||!phoneId)throw Error("Informe o token no campo secreto e o Phone Number ID no campo conta.");const response=await fetch("https://graph.facebook.com/"+String(process.env.WHATSAPP_GRAPH_API_VERSION||"v23.0")+"/"+encodeURIComponent(phoneId)+"?fields=id,display_phone_number,verified_name",{headers:{authorization:"Bearer "+secret},signal:AbortSignal.timeout(15000)});const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error?.message||"Falha ao validar WhatsApp Cloud.");return send(res,200,{ok:true,message:"WhatsApp Cloud conectado.",phone:result.display_phone_number||null});
     }
     if(item.type==="api"&&item.endpoint){
+      const endpoint=new URL(item.endpoint),base=endpoint.origin+endpoint.pathname.replace(/\\/+$/,"");
+      if(provider.includes("gemini")||provider.includes("google ai")){
+        if(!secret)throw Error("A integração Gemini não tem API key.");const target=(base.endsWith("/v1beta")?base:base+"/v1beta")+"/models?key="+encodeURIComponent(secret);const response=await fetch(target,{signal:AbortSignal.timeout(15000)});const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error?.message||"Falha ao validar Gemini.");return send(res,200,{ok:true,message:"Gemini conectado.",models:Array.isArray(result.models)?result.models.length:null});
+      }
+      if(provider.includes("anthropic")||provider.includes("claude")){
+        if(!secret)throw Error("A integração Anthropic não tem API key.");const target=(base.endsWith("/v1")?base:base+"/v1")+"/models";const response=await fetch(target,{headers:{"x-api-key":secret,"anthropic-version":"2023-06-01"},signal:AbortSignal.timeout(15000)});const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error?.message||"Falha ao validar Anthropic.");return send(res,200,{ok:true,message:"Anthropic conectado.",models:Array.isArray(result.data)?result.data.length:null});
+      }
+
       const supported=["openai-compatible","openai","openrouter","nvidia","groq","together","mistral","deepseek","fireworks","cerebras","perplexity","cohere","ollama"];
       if(supported.some(name=>provider.includes(name))){
         const endpoint=new URL(item.endpoint),base=endpoint.origin+endpoint.pathname.replace(/\/+$/,""),ollama=provider.includes("ollama");
