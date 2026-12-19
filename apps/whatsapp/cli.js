@@ -310,6 +310,7 @@ bridgeServer=createServer(async(req,res)=>{
     return bridgeResponse(res,404,{error:"Rota da bridge não encontrada."});
   }catch(error){return bridgeResponse(res,502,{error:error.message||"Falha no serviço local."})}
 });
+bridgeServer.on("error",error=>log("Bridge local indisponível; notificações Auto Mode poderão tentar novamente: "+error.message));
 bridgeServer.listen(BRIDGE_PORT,"127.0.0.1",()=>log("Bridge local de notificações ativa em 127.0.0.1:"+BRIDGE_PORT+"."));
 const sock = makeWASocket({
   auth: state,
