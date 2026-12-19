@@ -120,10 +120,10 @@ export function createAsaasBillingHandler({ store, env = process.env, fetchImpl 
       payment.payload,
       "",
       "Se já efetuou o pagamento, desconsidere esta mensagem."
-    ].filter(Boolean).join("\\n");
+    ].filter(Boolean).join("\n");
     const smtp = settings.email || {};
     if (env.NEXCODE_WHATSAPP_BRIDGE_URL && env.NEXCODE_WHATSAPP_BRIDGE_TOKEN && smtp.host && smtp.user && smtp.pass && smtp.from) {
-      const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\\/$/, "") + "/send-email", {
+      const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\/$/, "") + "/send-email", {
         method: "POST",
         headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": "nexcode-hodle-" + invoice.id + "-email" },
         body: { email: smtp, to: invoice.client_email, subject, text }
@@ -150,9 +150,9 @@ export function createAsaasBillingHandler({ store, env = process.env, fetchImpl 
       "Vencimento: " + day(invoice.due_at),
       payment.invoiceUrl ? "Link seguro: " + payment.invoiceUrl : "",
       "Se já pagou, desconsidere. Para cancelar lembretes, responda SAIR."
-    ].filter(Boolean).join("\\n");
+    ].filter(Boolean).join("\n");
     if (env.NEXCODE_WHATSAPP_BRIDGE_URL && env.NEXCODE_WHATSAPP_BRIDGE_TOKEN) {
-      const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\\/$/, "") + "/send-whatsapp", {
+      const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\/$/, "") + "/send-whatsapp", {
         method: "POST",
         headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": "nexcode-hodle-" + invoice.id + "-whatsapp" },
         body: { to: invoice.client_phone, text, pixPayload: payment.payload, invoiceUrl: payment.invoiceUrl }
@@ -170,7 +170,7 @@ export function createAsaasBillingHandler({ store, env = process.env, fetchImpl 
     const result = await requestJson(fetchImpl, "https://graph.facebook.com/" + encodeURIComponent(version) + "/" + encodeURIComponent(phoneNumberId) + "/messages", {
       method: "POST",
       headers: { authorization: "Bearer " + accessToken },
-      body: { messaging_product: "whatsapp", recipient_type: "individual", to: String(invoice.client_phone).replace(/\\D/g, ""), type: "template",
+      body: { messaging_product: "whatsapp", recipient_type: "individual", to: String(invoice.client_phone).replace(/\D/g, ""), type: "template",
         template: { name: templateName, language: { code: String(env.WHATSAPP_TEMPLATE_LANGUAGE || "pt_BR") }, components: [{ type: "body", parameters }] } }
     });
     const messageId = result.messages?.[0]?.id;
