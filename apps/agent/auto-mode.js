@@ -609,7 +609,7 @@ export function createAutoModeStore({
       const item = db.prepare("SELECT * FROM approvals WHERE id=?").get(id);
       if (!item) throw new Error("Aprovação não encontrada.");
       if (item.status !== "pending") throw new Error("Esta aprovação não está mais pendente.");
-      let outreachDetails = null;
+      let outreachDetails = null;\n      const fulfillmentActions = new Set(["site.publish", "domain.dns.create", "email.mailbox.create"]);\n      const fulfillmentDetails = decision === "approved" && fulfillmentActions.has(item.action) ? parseJson(item.details_json) : null;
       if (decision === "approved" && item.action === "outreach.send") {
         outreachDetails = parseJson(item.details_json);
         const lead = db.prepare("SELECT * FROM leads WHERE id=?").get(String(outreachDetails.leadId || ""));
