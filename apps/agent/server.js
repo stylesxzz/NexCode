@@ -2,7 +2,7 @@ import http from "node:http";
 import { readFile, writeFile, mkdir, readdir, unlink, open as openFile, rename, stat, appendFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
-import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
+import { randomBytes, createHash, timingSafeEqual, createCipheriv, createDecipheriv } from "node:crypto";
 import { resolve, join, relative, isAbsolute, extname, basename } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -15,12 +15,39 @@ await mkdir(MODEL_DIR,{recursive:true,mode:0o700});
 const cf=join(HOME,"config.json"),mf=join(HOME,"memory.json"),sd=join(HOME,"skills");
 await mkdir(sd,{recursive:true,mode:0o700});
 const read=async(p,d)=>{try{return JSON.parse(await readFile(p,"utf8"))}catch{return d}};
+const secretKeyPath=join(HOME,"secrets.key");
+let secretKey;
+try{secretKey=await readFile(secretKeyPath)}catch(error){
+ if(error.code!=="ENOENT")throw error;
+ secretKey=randomBytes(32);
+ try{await writeFile(secretKeyPath,secretKey,{flag:"wx",mode:0o600})}
+ catch(createError){if(createError.code!=="EEXIST")throw createError;secretKey=await readFile(secretKeyPath)}
+}
+if(secretKey.length!==32)throw Error("A chave local de criptografia do NexCode está inválida. Não será possível abrir segredos com segurança.");
+function encryptSecret(value){
+ const iv=randomBytes(12),cipher=createCipheriv("aes-256-gcm",secretKey,iv);
+ const encrypted=Buffer.concat([cipher.update(String(value),"utf8"),cipher.final()]);
+ return {__nexcodeSecret:"aes-256-gcm",iv:iv.toString("base64"),tag:cipher.getAuthTag().toString("base64"),data:encrypted.toString("base64")};
+}
+function decryptSecret(value){
+ if(!value||typeof value!=="object"||value.__nexcodeSecret!=="aes-256-gcm")return value;
+ const decipher=createDecipheriv("aes-256-gcm",secretKey,Buffer.from(value.iv,"base64"));
+ decipher.setAuthTag(Buffer.from(value.tag,"base64"));
+ return Buffer.concat([decipher.update(Buffer.from(value.data,"base64")),decipher.final()]).toString("utf8");
+}
 const cfg=await read(cf,{baseUrl:"https://api.openai.com/v1",model:"",apiKey:"",autonomy:false,mcp:[],models:[]});
 cfg.mcp??=[];cfg.models??=[];cfg.integrations??=[];
+for(const item of cfg.integrations){
+ if(item.secret&&typeof item.secret==="object")item.secret=decryptSecret(item.secret);
+}
+
 let mem=await read(mf,{nodes:[],edges:[]}),token=randomBytes(32).toString("hex"),code=String(Math.floor(100000+Math.random()*900000)),paired=false;
 const mcpLive=new Map(),oauthPending=new Map(),mcpToolMap=new Map(),localRuntimes=new Map();
 const knowledgeUploads=new Map(),knowledgeJobs=new Map();
-const save=()=>writeFile(cf,JSON.stringify(cfg,null,2),{mode:0o600}),saveMem=()=>writeFile(mf,JSON.stringify(mem,null,2),{mode:0o600});
+const save=()=>{
+ const persisted={...cfg,integrations:cfg.integrations.map(item=>({...item,secret:item.secret?encryptSecret(item.secret):""}))};
+ return writeFile(cf,JSON.stringify(persisted,null,2),{mode:0o600});
+},saveMem=()=>writeFile(mf,JSON.stringify(mem,null,2),{mode:0o600});
 const inside=(base,p)=>{const r=relative(base,p);return r===""||(!r.startsWith("..")&&!isAbsolute(r))};
 const eq=(a,b)=>{const x=Buffer.from(a||""),y=Buffer.from(b||"");return x.length===y.length&&timingSafeEqual(x,y)};
 const send=(res,s,o)=>{res.writeHead(s,{"content-type":"application/json","cache-control":"no-store"});res.end(JSON.stringify(o))};
