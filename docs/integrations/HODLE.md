@@ -49,7 +49,7 @@ Os eventos reais são colocados em uma fila durável e reconciliados em segundo 
 
 ## Primeiro contato comercial com aprovação
 
-Leads descobertos começam com permissão `unknown` e não podem ser contatados. O proprietário deve registrar `consented` ou `documented_legitimate_interest` e uma evidência verificável, revisar o canal, assunto e mensagem e solicitar aprovação. Somente depois de aprovar a solicitação o job pode enviar um único primeiro contato por SMTP/Resend ou WhatsApp pessoal pela bridge local. O envio é deduplicado por lead, canal e hash do conteúdo. Follow-ups automáticos, negociação e fechamento continuam fora do escopo desta etapa. O botão **Bloquear contato** no painel aplica opt-out global ao lead. `SAIR` no WhatsApp bloqueia apenas o canal WhatsApp e preserva o consentimento de e-mail separado.
+Leads descobertos começam com permissão `unknown` e não podem ser contatados. O proprietário deve registrar `consented` ou `documented_legitimate_interest` e uma evidência verificável, revisar o canal, assunto e mensagem e solicitar aprovação. Somente depois de aprovar a solicitação o job pode enviar um único primeiro contato por SMTP/Resend ou WhatsApp pessoal pela bridge local. O envio é deduplicado por lead, canal e hash do conteúdo. Follow-ups automáticos, negociação e fechamento continuam fora do escopo desta etapa. O botão **Bloquear contato** no painel aplica opt-out global ao lead. `SAIR` no WhatsApp bloqueia apenas o canal WhatsApp e preserva o consentimento de e-mail separado. A aprovação de um primeiro contato comercial só pode ser feita no painel, após revisar o destinatário e o texto completos; o comando `/approve` no WhatsApp não aprova esse tipo de envio.
 
 ## Cobranças recorrentes
 
