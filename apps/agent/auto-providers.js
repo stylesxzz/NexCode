@@ -343,10 +343,10 @@ export function createHodleBillingHandler({ store, settings = {}, env = process.
   };
 }
 
-export async function verifyHodlePaymentEvent({ rawBody, signature, timestamp, secret, settings = {}, store, fetchImpl = fetch } = {}) {
-  if (!store || !secret) throw Object.assign(new Error("Webhook Hodle não configurado."), { statusCode: 503 });
+export function verifyHodleWebhookSignature({ rawBody, signature, timestamp, secret } = {}) {
+  if (!secret) throw Object.assign(new Error("Webhook Hodle não configurado."), { statusCode: 503 });
   const stamp = String(timestamp || ""), age = Math.abs(Math.floor(Date.now() / 1000) - Number(stamp));
-  if (!/^\d{10}$/.test(stamp) || !Number.isFinite(age) || age > 300) {
+  if (!/^\\d{10}$/.test(stamp) || !Number.isFinite(age) || age > 300) {
     throw Object.assign(new Error("Timestamp do webhook Hodle inválido ou expirado."), { statusCode: 401 });
   }
   const expected = createHmac("sha256", secret).update(stamp + "." + String(rawBody || "")).digest();
@@ -357,9 +357,17 @@ export async function verifyHodlePaymentEvent({ rawBody, signature, timestamp, s
   let event;
   try { event = JSON.parse(String(rawBody || "")); }
   catch { throw Object.assign(new Error("Payload JSON do webhook Hodle inválido."), { statusCode: 400 }); }
-  const eventType = String(event.event || ""), data = event.data || {}, eventId = String(data.eventId || "");
-  if (eventType === "WEBHOOK_TEST") return { verified: true, test: true };
+  const eventType = String(event.event || ""), eventId = String(event.data?.eventId || "");
+  if (eventType === "WEBHOOK_TEST") return { verified: true, test: true, event };
   if (!eventType || !eventId) throw Object.assign(new Error("Evento Hodle sem event ou data.eventId."), { statusCode: 400 });
+  return { verified: true, event, eventType, eventId };
+}
+
+export async function reconcileHodlePaymentEvent({ event, settings = {}, store, fetchImpl = fetch } = {}) {
+  if (!store) throw new Error("Armazenamento Auto Mode ausente.");
+  const eventType = String(event?.event || ""), data = event?.data || {}, eventId = String(data.eventId || "");
+  if (eventType === "WEBHOOK_TEST") return { verified: true, test: true };
+  if (!eventType || !eventId) throw new Error("Evento Hodle inválido.");
   if (store.hasProviderEvent("hodle", eventId)) return { duplicate: true };
   const externalId = String(data.externalId || "");
   if (!externalId) {
@@ -380,11 +388,11 @@ export async function verifyHodlePaymentEvent({ rawBody, signature, timestamp, s
     }
     store.recordVerifiedPayment({ invoiceId: invoice.id, providerReference: externalId, amountCents, verified: true });
   } else if (eventType === "DEPOSIT_ASSET_FAILED") {
-    const deposit = await getHodleDeposit({ settings, externalId });
-    if (!["FAILED", "REFUNDED"].includes(deposit.status)) throw new Error("A consulta Hodle ainda não confirma falha/refund.");
+    const deposit = await getHodleDeposit({ settings, externalId, fetchImpl });
+    if (!["FAILED", "REFUNDED"].includes(deposit.status)) throw new Error("A consulta Hodle ainda não confirma falha/reembolso.");
     store.markInvoiceStatus(invoice.id, deposit.status === "REFUNDED" ? "refunded" : "failed");
   } else if (eventType === "DEPOSIT_ASSET_REFUNDED") {
-    const deposit = await getHodleDeposit({ settings, externalId });
+    const deposit = await getHodleDeposit({ settings, externalId, fetchImpl });
     if (deposit.status !== "REFUNDED") throw new Error("A consulta Hodle ainda não confirma o reembolso.");
     store.markInvoiceStatus(invoice.id, "refunded");
   } else if (eventType === "DEPOSIT_ON_HOLD") {
@@ -392,4 +400,10 @@ export async function verifyHodlePaymentEvent({ rawBody, signature, timestamp, s
   }
   store.recordProviderEvent("hodle", eventId, eventType, externalId);
   return { verified: true, eventType, invoiceId: invoice.id, externalId };
+}
+
+export async function verifyHodlePaymentEvent(args = {}) {
+  const verified = verifyHodleWebhookSignature(args);
+  if (verified.test) return verified;
+  return reconcileHodlePaymentEvent({ event: verified.event, settings: args.settings, store: args.store, fetchImpl: args.fetchImpl || fetch });
 }
