@@ -135,3 +135,21 @@ describe("persistent Auto Mode", () => {
     expect(store.listJobs()).toHaveLength(1);
   });
 });
+
+
+describe("billing consent controls", () => {
+  it("normalizes client phone numbers and withdraws WhatsApp billing consent", () => {
+    const store = createAutoModeStore({ dbPath: ":memory:", intervalMs: 100000 });
+    const client = store.createClient({
+      name: "Cliente de teste", email: "cliente@example.com", phone: "+55 (62) 99999-0000",
+      billingConsent: true, billingChannels: ["whatsapp"]
+    });
+    expect(client.phone).toBe("5562999990000");
+    const result = store.withdrawBillingConsent("55 62 99999-0000");
+    expect(result.updated).toBe(1);
+    const updated = store.listClients().find(item => item.id === client.id);
+    expect(updated.billing_consent).toBe(false);
+    expect(updated.billing_channels).toEqual([]);
+    store.close();
+  });
+});
