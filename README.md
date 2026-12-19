@@ -57,9 +57,13 @@ O navegador funciona como interface. O agente local é o componente que acessa o
 
 ![Mockup da memória em grafo NEXCODE](docs/images/nexo-memory.svg)
 
-### Arquitetura de automações
+### Arquitetura de automações e Auto Mode
 
-![Arquitetura da plataforma de automações NEXCODE](docs/images/nexcode-automation-architecture.svg)
+![Arquitetura comercial do NexCode Auto Mode](docs/images/nexcode-automation-architecture.svg)
+
+### Creative Studio e geração 3D
+
+![Mockup conceitual da geração de modelos 3D no Creative Studio](docs/images/nexcode-workflow-editor.svg)
 
 ### Editor visual de workflows
 
@@ -456,7 +460,7 @@ Comandos principais:
 | `pnpm build` | Build dos pacotes do monorepo |
 | `pnpm test` | Executa os testes com Vitest |
 | `pnpm typecheck` | Verificação de tipos dos pacotes |
-| `pnpm check:web` | Verifica a sintaxe dos arquivos JavaScript do workspace Web |
+| `pnpm check:web` | Verifica a sintaxe dos arquivos JavaScript do workspace Web |\n| `pnpm check:fulfillment` | Verifica sintaxe e executa testes de site, DNS, Vercel, Meshy e aprovações comerciais |
 | `pnpm start:web` | Inicia o workspace Web |
 | `pnpm dev:web` | Inicia o workspace Web em modo watch |
 | `pnpm start:cli` | Inicia a CLI compilada com Bun |
