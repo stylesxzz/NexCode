@@ -395,7 +395,7 @@ export function createOutreachHandler({ store, env = process.env, fetchImpl = fe
     const cleanSubject = safeText(subject).slice(0, 180) || "Contato comercial";
     const cleanMessage = String(message || "").trim().slice(0, 5000);
     if (!cleanMessage) throw new Error("Mensagem de contato vazia.");
-    const contentHash = createHash("sha256").update(channel + "\\n" + cleanSubject + "\\n" + cleanMessage).digest("hex");
+    const contentHash = createHash("sha256").update(channel + "\n" + cleanSubject + "\n" + cleanMessage).digest("hex");
     const begun = store.beginOutreach({ leadId, channel, contentHash });
     if (begun.duplicate) return { leadId, skipped: "already_sent" };
     try {
@@ -403,9 +403,9 @@ export function createOutreachHandler({ store, env = process.env, fetchImpl = fe
       const idempotencyKey = "nexcode-outreach-" + String(approvalId || leadId) + "-" + channel;
       if (channel === "email") {
         const smtp = settings.email || {};
-        const text = cleanMessage + "\\n\\nSe não deseja receber novos contatos, responda a este e-mail com SAIR.";
+        const text = cleanMessage + "\n\nSe não deseja receber novos contatos, responda a este e-mail com SAIR.";
         if (env.NEXCODE_WHATSAPP_BRIDGE_URL && env.NEXCODE_WHATSAPP_BRIDGE_TOKEN && smtp.host && smtp.user && smtp.pass && smtp.from) {
-          const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\\/$/, "") + "/send-email", {
+          const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\/$/, "") + "/send-email", {
             method: "POST", headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": idempotencyKey },
             body: { email: smtp, to: lead.contact_email, subject: cleanSubject, text }
           });
@@ -419,8 +419,8 @@ export function createOutreachHandler({ store, env = process.env, fetchImpl = fe
         } else throw new Error("Canal de e-mail não configurado para prospecção.");
       } else {
         if (!env.NEXCODE_WHATSAPP_BRIDGE_URL || !env.NEXCODE_WHATSAPP_BRIDGE_TOKEN) throw new Error("WhatsApp pessoal não está conectado pela bridge local.");
-        const text = cleanMessage + "\\n\\nSe não deseja receber novas mensagens pelo WhatsApp, responda SAIR.";
-        const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\\/$/, "") + "/send-whatsapp", {
+        const text = cleanMessage + "\n\nSe não deseja receber novas mensagens pelo WhatsApp, responda SAIR.";
+        const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\/$/, "") + "/send-whatsapp", {
           method: "POST", headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": idempotencyKey },
           body: { to: lead.contact_phone, text }
         });
