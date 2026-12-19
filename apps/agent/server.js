@@ -9,10 +9,13 @@ import { fileURLToPath } from "node:url";
 import { importPdfFile, importPdfUrl, listKnowledgeBooks, removeKnowledgeBook, retrieveKnowledge, formatKnowledgeContext, createSkillFromBook, listKnowledgeSkills, removeSkill } from "./knowledge.js";
 import { listBookmarks, addBookmark, removeBookmark, refreshBookmark, refreshAllBookmarks, retrieveBookmarks, formatBookmarkContext } from "./bookmarks.js";
 import { handleCreativeRequest } from "./creative-web.js";
+import { createAutoModeStore, handleAutoCommand, isSensitiveAutoAction } from "./auto-mode.js";
 
 const ROOT=resolve(fileURLToPath(new URL("../../",import.meta.url))), WEB=join(ROOT,"apps/web"), HOME=join(homedir(),".nexcode"), MODEL_DIR=join(HOME,"models"); let PORT=+(process.env.NEXCODE_PORT||4173); const HOST=process.env.NEXCODE_HOST||"127.0.0.1", WORK=resolve(process.env.NEXCODE_WORKSPACE||process.argv[2]||process.cwd());
 await mkdir(HOME,{recursive:true,mode:0o700});
 await mkdir(MODEL_DIR,{recursive:true,mode:0o700});
+const autoMode=createAutoModeStore({dbPath:join(HOME,"auto-mode.sqlite")});
+autoMode.start();
 const cf=join(HOME,"config.json"),mf=join(HOME,"memory.json"),sd=join(HOME,"skills");
 await mkdir(sd,{recursive:true,mode:0o700});
 const read=async(p,d)=>{try{return JSON.parse(await readFile(p,"utf8"))}catch{return d}};
@@ -277,7 +280,22 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
  if(u.pathname==="/api/pair"&&req.method==="POST"){if(!eq((await body(req)).code,code))return send(res,401,{error:"Código incorreto"});paired=true;return send(res,200,{token})}
  if(u.pathname.startsWith("/api/")&&(!paired||!eq(req.headers.authorization?.replace(/^Bearer /,""),token)))return send(res,401,{error:"Não pareado"});
  if(u.pathname.startsWith("/api/web/")||u.pathname.startsWith("/api/creative/")){const payload=req.method==="GET"?{}:await body(req);const handled=await handleCreativeRequest({pathname:u.pathname,method:req.method,body:payload,url:u,cfg,work:WORK,send:(status,data)=>send(res,status,data)});if(handled!==false)return;}
- if(u.pathname==="/api/status")return send(res,200,{workspace:WORK,model:activeModel().model,autonomy:cfg.autonomy});
+ if(u.pathname==="/api/status")return send(res,200,{workspace:WORK,model:activeModel().model,autonomy:cfg.autonomy,autoMode:autoMode.getStatus()});
+ if(u.pathname==="/api/auto/status"&&req.method==="GET")return send(res,200,autoMode.getStatus());
+ if(u.pathname==="/api/auto/control"&&req.method==="POST"){const b=await body(req);return send(res,200,{status:autoMode.setControl(String(b.action||""),"local-owner")});}
+ if(u.pathname==="/api/auto/commands"&&req.method==="POST"){const b=await body(req),reply=await handleAutoCommand(autoMode,b.command);if(reply===null)return send(res,400,{error:"Comando inválido. Use /auto [on|off|pause|resume|stop|status|report]."});return send(res,200,{reply,status:autoMode.getStatus()});}
+ if(u.pathname==="/api/auto/leads"&&req.method==="GET"){const status=u.searchParams.get("status")||undefined;return send(res,200,{items:autoMode.listLeads({status,limit:u.searchParams.get("limit")})});}
+ if(u.pathname==="/api/auto/leads"&&req.method==="POST"){const b=await body(req);return send(res,201,{lead:autoMode.createLead(b,"local-owner")});}
+ if(u.pathname==="/api/auto/clients"&&req.method==="GET")return send(res,200,{items:autoMode.listClients({limit:u.searchParams.get("limit")})});
+ if(u.pathname==="/api/auto/clients"&&req.method==="POST"){const b=await body(req);return send(res,201,{client:autoMode.createClient(b,"local-owner")});}
+ if(u.pathname==="/api/auto/contracts"&&req.method==="GET")return send(res,200,{items:autoMode.listContracts({limit:u.searchParams.get("limit")})});
+ if(u.pathname==="/api/auto/contracts"&&req.method==="POST"){const b=await body(req);return send(res,201,{contract:autoMode.createContract(b,"local-owner")});}
+ if(u.pathname==="/api/auto/invoices"&&req.method==="GET")return send(res,200,{items:autoMode.listInvoices({limit:u.searchParams.get("limit")})});
+ if(u.pathname==="/api/auto/jobs"&&req.method==="GET")return send(res,200,{items:autoMode.listJobs({status:u.searchParams.get("status")||"all",limit:u.searchParams.get("limit")})});
+ if(u.pathname==="/api/auto/approvals"&&req.method==="GET")return send(res,200,{items:autoMode.listApprovals({status:u.searchParams.get("status")||"pending",limit:u.searchParams.get("limit")})});
+ if(u.pathname==="/api/auto/approvals"&&req.method==="POST"){const b=await body(req),risk=isSensitiveAutoAction(b.action,b.risk)?"sensitive":String(b.risk||"normal");return send(res,201,{approval:autoMode.requestApproval({...b,risk},"local-owner")});}
+ if(u.pathname.startsWith("/api/auto/approvals/")&&u.pathname.endsWith("/decision")&&req.method==="POST"){const id=decodeURIComponent(u.pathname.split("/")[4]),b=await body(req);return send(res,200,{approval:autoMode.decideApproval(id,b.decision,b.note||"","local-owner")});}
+ if(u.pathname==="/api/auto/audit"&&req.method==="GET")return send(res,200,{items:autoMode.listAudit({limit:u.searchParams.get("limit")})});
  if(u.pathname==="/api/workflows"&&req.method==="GET")return send(res,200,{items:await readWorkflows()});
  if(u.pathname==="/api/workflows"&&req.method==="POST"){const b=await body(req);if(!b.name||!Array.isArray(b.nodes)||!Array.isArray(b.edges))throw Error("Defina nome, nós e conexões do fluxo.");if(b.nodes.length>100||b.edges.length>300)throw Error("Limite do editor: 100 nós e 300 conexões.");const items=await readWorkflows(),flow={id:String(b.id||randomBytes(12).toString("hex")),name:String(b.name).slice(0,120),version:1,enabled:b.enabled!==false,nodes:b.nodes,edges:b.edges,updatedAt:new Date().toISOString()};const index=items.findIndex(x=>x.id===flow.id);if(index>=0)items[index]=flow;else items.unshift(flow);await saveWorkflows(items);return send(res,200,{workflow:flow})}
  if(u.pathname.startsWith("/api/workflows/")&&req.method==="DELETE"){const id=decodeURIComponent(u.pathname.split("/").pop()),items=await readWorkflows(),next=items.filter(x=>x.id!==id);if(next.length===items.length)return send(res,404,{error:"Fluxo não encontrado."});await saveWorkflows(next);return send(res,200,{removed:true})}
@@ -353,4 +371,5 @@ if(u.pathname==="/api/chat"&&req.method==="POST"){const b=await body(req);res.wr
  let p=resolve(WEB,u.pathname==="/"?"index.html":decodeURIComponent(u.pathname.slice(1)));if(!inside(WEB,p))return send(res,404,{error:"Not found"});let file;try{file=await readFile(p)}catch(e){if(e.code==="ENOENT")return send(res,404,{error:"Not found"});throw e}res.writeHead(200,{"content-type":({".html":"text/html; charset=utf-8",".css":"text/css",".js":"text/javascript"})[extname(p)]||"application/octet-stream","x-content-type-options":"nosniff"});res.end(file)
  }catch(e){if(res.headersSent){res.destroy(e);return}send(res,500,{error:e.message})}});
 server.requestTimeout=0;server.timeout=0;
+server.on("close",()=>autoMode.close());
 const listen=()=>{server.once("error",error=>{if(error.code==="EADDRINUSE"&&!process.env.NEXCODE_PORT){PORT++;console.warn("Porta 4173 ocupada; tentando "+PORT+"...");listen();return}console.error("Não foi possível iniciar o NEXCODE em "+HOST+":"+PORT+": "+error.message);process.exitCode=1});server.listen(PORT,HOST,()=>console.log("\nNEXCODE LOCAL AGENT\nWorkspace: "+WORK+"\nOpen: http://"+HOST+":"+PORT+"\nPairing code: "+code+"\nKeep this terminal open. Ctrl+C to stop.\n"))};listen();
