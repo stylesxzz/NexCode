@@ -256,8 +256,8 @@ describe("approval-gated outreach", () => {
         return response({ id: "message-" + calls.length });
       }
     });
-    const email = await handler({ approvalId: "approval-1", leadId: lead.id, channel: "email", subject: "Uma sugestão", message: "Olá, temos uma ideia para seu site." });
-    const whatsapp = await handler({ approvalId: "approval-2", leadId: lead.id, channel: "whatsapp", message: "Olá, podemos apresentar uma proposta?" });
+    const email = await handler({ approvalId: "approval-1", leadId: lead.id, channel: "email", recipient: lead.contact_email, subject: "Uma sugestão", message: "Olá, temos uma ideia para seu site." });
+    const whatsapp = await handler({ approvalId: "approval-2", leadId: lead.id, channel: "whatsapp", recipient: lead.contact_phone, message: "Olá, podemos apresentar uma proposta?" });
     expect(email.sent).toBe(true);
     expect(whatsapp.sent).toBe(true);
     expect(calls.map(item => item.url)).toEqual(["http://127.0.0.1:4174/send-email", "http://127.0.0.1:4174/send-whatsapp"]);
