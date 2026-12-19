@@ -2,7 +2,7 @@
 
 Este inventário foi preparado para as decisões aprovadas: domínio pertence ao cliente; e-mail deve ser provisionado automaticamente quando possível e de forma assistida nos demais casos; ações sensíveis exigem aprovação do proprietário.
 
-> Estado do código em 19/12/2026: a base persistente de Auto Mode, fila, agendador, CRM mínimo, contratos, aprovações e APIs locais estão em `apps/agent/auto-mode.js` e `apps/agent/server.js`. Foi adicionado um adaptador opcional de cobrança Asaas Pix + envio Resend/WhatsApp Cloud em `apps/agent/auto-providers.js`, com webhook público autenticado em `/webhooks/asaas`. O adaptador só registra o worker quando `ASAAS_API_KEY` existe e só entrega em canais para os quais há configuração e consentimento. A integração precisa ser validada em Sandbox antes da produção. Também foi adicionada descoberta de leads via Google Places API (New), com auditoria PageSpeed opcional, deduplicação e limite diário. Leads são gravados com `contactPermission: unknown`; isso NÃO habilita contato automático. A branch de entrega comercial adiciona primeiro contato sujeito a consentimento documentado e aprovação individual, geração de site estático, publicação Vercel aprovada, DNS Cloudflare com escopo de zona, provisionamento cPanel + Resend aprovado e geração Meshy text-to-3D. Canva OAuth, Google Workspace Admin SDK, CRM externo, CMS multi-página e pipeline 3D/Blender avançado continuam pendentes. A presença de uma integração cadastrada não significa que as credenciais estão conectadas ou que a conta externa foi validada.
+> Estado do código em 19/12/2026: a base persistente de Auto Mode, fila, agendador, CRM mínimo, contratos, aprovações e APIs locais estão em `apps/agent/auto-mode.js` e `apps/agent/server.js`. Hodle é o provedor prioritário para cobrança Pix→cripto, com webhook HMAC e reconciliação; Asaas é alternativa opcional quando configurado. SMTP/Resend e WhatsApp Cloud são canais alternativos de notificação conforme credenciais e consentimento. A operação precisa ser validada em sandbox antes da produção. Também foi adicionada descoberta de leads via Google Places API (New), com auditoria PageSpeed opcional, deduplicação e limite diário. Leads são gravados com `contactPermission: unknown`; isso NÃO habilita contato automático. A branch de entrega comercial adiciona primeiro contato sujeito a consentimento documentado e aprovação individual, geração de site estático, publicação Vercel aprovada, DNS Cloudflare com escopo de zona, provisionamento cPanel + Resend aprovado e geração Meshy text-to-3D. Canva OAuth, Google Workspace Admin SDK, CRM externo, CMS multi-página e pipeline 3D/Blender avançado continuam pendentes. A presença de uma integração cadastrada não significa que as credenciais estão conectadas ou que a conta externa foi validada.
 
 ## 1. Stack mínima recomendada
 
@@ -105,7 +105,7 @@ O processo já usa `NEXCODE_AUTO_MODE_DB` e `NEXCODE_AUTO_MODE_INTERVAL_MS`. `GO
 ## 5. Ordem para conectar os provedores
 
 1. **Ambiente persistente:** manter o volume `~/.nexcode` em disco confiável, backups e monitoramento; SQLite serve para a primeira instância. Migrar para Postgres se houver múltiplos hosts/workers.
-2. **Cobrança em Sandbox:** escolher Asaas como cobrança BRL padrão ou manter Hodle como canal cripto; configurar webhooks e validar eventos duplicados, atrasados e fora de ordem.
+2. **Cobrança em Sandbox:** manter Hodle como provedor prioritário; Asaas é opcional. Configurar webhooks e validar eventos duplicados, atrasados e fora de ordem.
 3. **E-mail transacional:** conectar Resend e verificar o domínio remetente. Testar primeiro para seu próprio endereço.
 4. **WhatsApp comercial:** criar os ativos Business da Meta, aprovar templates e validar opt-in/opt-out. O número pessoal Baileys não deve ser o canal de disparo comercial.
 5. **DNS e publicação:** token Cloudflare com DNS Edit apenas para zona de um cliente, preview, aprovação sensível e rollback.
@@ -150,3 +150,15 @@ O processo já usa `NEXCODE_AUTO_MODE_DB` e `NEXCODE_AUTO_MODE_INTERVAL_MS`. `GO
 ## 7. Estado da entrega comercial
 
 Consulte [BUSINESS_FULFILLMENT.md](../operations/BUSINESS_FULFILLMENT.md) para configuração exata de Vercel, Cloudflare, cPanel, Resend e Meshy, e para as limitações e verificações de produção. Os adaptadores exigem credenciais e consentimentos do proprietário/cliente; CI não valida contas externas.
+
+
+## 7. Implementado na branch de entrega comercial
+
+- `apps/agent/business-fulfillment.js`: geração de site estático, deploy Vercel, DNS Cloudflare e provisionamento cPanel.
+- `apps/agent/meshy.js`: geração text-to-3D e consulta de tarefas Meshy.
+- `apps/agent/server.js`: endpoints autenticados e registro de serviços pelo painel.
+- `apps/web/auto-mode.html` e `apps/web/auto-mode.js`: interface de site, DNS, e-mail e aprovações.
+- `apps/web/workspace.html` e `apps/web/creative.js`: ferramenta de geração 3D.
+- Testes: `apps/agent/business-fulfillment.test.js`, `apps/agent/meshy.test.js` e `apps/agent/auto-mode.test.js`.
+
+Não foram adicionadas dependências npm específicas para esses adaptadores: eles usam `fetch`, `node:crypto`, `node:fs` e `node:path` nativos do Node.js. O lockfile pnpm não precisa mudar enquanto os manifests não receberem novas dependências.
