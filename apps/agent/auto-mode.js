@@ -360,6 +360,8 @@ export function createAutoModeStore({
       const reason = String(input.opportunityReason || "").trim();
       const permission = String(input.contactPermission || "unknown");
       const permissionEvidence = String(input.contactPermissionEvidence || "").trim().slice(0, 1000);
+      const contactEmail = String(input.contactEmail || "").trim().slice(0, 254);
+      if (contactEmail && !/^[^\\s@,;]+@[^\\s@,;]+\\.[^\\s@,;]+$/.test(contactEmail)) throw new Error("E-mail de contato inválido; informe apenas um destinatário.");
       if (!name || !sourceUrl || !reason) throw new Error("Informe companyName, sourceUrl e opportunityReason.");
       if (!["unknown", "consented", "documented_legitimate_interest"].includes(permission)) throw new Error("Permissão de contato inválida.");
       if (permission !== "unknown" && !permissionEvidence) throw new Error("Registre a evidência da permissão antes de autorizar contato.");
@@ -373,7 +375,7 @@ export function createAutoModeStore({
           contact_phone, contact_permission, contact_permission_evidence, status, notes, created_at, updated_at, dedupe_key)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?)`).run(
           id, name.slice(0, 180), website || null, parsed.toString(), reason.slice(0, 1000),
-          String(input.contactName || "").trim().slice(0, 180) || null, String(input.contactEmail || "").trim().slice(0, 254) || null, String(input.contactPhone || "").replace(/\D/g, "").slice(0, 20) || null,
+          String(input.contactName || "").trim().slice(0, 180) || null, contactEmail || null, String(input.contactPhone || "").replace(/\D/g, "").slice(0, 20) || null,
           permission, permissionEvidence || null, String(input.notes || "").slice(0, 2000), now, now, dedupeKey
         );
       } catch (error) { if (String(error.message).includes("UNIQUE")) throw new Error("Lead duplicado: domínio ou identificador já cadastrado."); throw error; }
@@ -392,6 +394,7 @@ export function createAutoModeStore({
       if (!["unknown", "consented", "documented_legitimate_interest"].includes(permission)) throw new Error("Permissão de contato inválida.");
       if (permission !== "unknown" && !evidence) throw new Error("Registre a evidência da permissão antes de autorizar contato.");
       const email = String(input.contactEmail || "").trim().slice(0, 254) || null;
+      if (email && !/^[^\\s@,;]+@[^\\s@,;]+\\.[^\\s@,;]+$/.test(email)) throw new Error("E-mail de contato inválido; informe apenas um destinatário.");
       const phone = String(input.contactPhone || "").replace(/\D/g, "").slice(0, 20) || null;
       db.prepare("UPDATE leads SET contact_name=?, contact_email=?, contact_phone=?, contact_permission=?, contact_permission_evidence=?, updated_at=? WHERE id=?")
         .run(String(input.contactName || "").trim().slice(0, 180) || null, email, phone, permission, evidence || null, isoNow(), lead.id);
