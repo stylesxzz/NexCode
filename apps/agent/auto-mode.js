@@ -382,6 +382,14 @@ export function createAutoModeStore({
     getLead(id) {
       return publicRow(db.prepare("SELECT * FROM leads WHERE id=?").get(String(id || "")));
     },
+    optOutLead(id, actor = "owner") {
+      const lead = db.prepare("SELECT * FROM leads WHERE id=?").get(String(id || ""));
+      if (!lead) throw new Error("Lead não encontrado.");
+      db.prepare("UPDATE leads SET contact_permission='opted_out', opt_out_at=?, status='opted_out', updated_at=? WHERE id=?")
+        .run(isoNow(), isoNow(), lead.id);
+      audit(actor, "lead.contact_opted_out", "lead", lead.id, { companyName: lead.company_name });
+      return this.getLead(lead.id);
+    },
     beginOutreach({ leadId, channel, contentHash }) {
       const lead = db.prepare("SELECT * FROM leads WHERE id=?").get(String(leadId || ""));
       if (!lead) throw new Error("Lead não encontrado.");
