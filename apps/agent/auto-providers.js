@@ -395,7 +395,9 @@ export function createOutreachHandler({ store, env = process.env, fetchImpl = fe
     const cleanMessage = String(message || "").trim().slice(0, 5000);
     if (!cleanMessage) throw new Error("Mensagem de contato vazia.");
     const contentHash = createHash("sha256").update(channel + "\n" + cleanSubject + "\n" + cleanMessage).digest("hex");
-    const begun = store.beginOutreach({ leadId, channel, contentHash });
+    let begun;
+    try { begun = store.beginOutreach({ leadId, channel, contentHash }); }
+    catch (error) { const latest = store.getLead(leadId); if (!latest || latest.opt_out_at || !["consented", "documented_legitimate_interest"].includes(latest.contact_permission) || !latest.contact_permission_evidence) return { leadId, skipped: "permission_withdrawn" }; throw error; }
     if (begun.duplicate) return { leadId, skipped: "already_sent" };
     try {
       let providerMessageId;
