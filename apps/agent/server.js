@@ -11,6 +11,7 @@ import { listBookmarks, addBookmark, removeBookmark, refreshBookmark, refreshAll
 import { handleCreativeRequest } from "./creative-web.js";
 import { createAutoModeStore, handleAutoCommand, isSensitiveAutoAction } from "./auto-mode.js";
 import { createAsaasBillingHandler, verifyAsaasPaymentEvent } from "./auto-providers.js";
+import { createProspectingHandler } from "./auto-prospecting.js";
 
 const ROOT=resolve(fileURLToPath(new URL("../../",import.meta.url))), WEB=join(ROOT,"apps/web"), HOME=join(homedir(),".nexcode"), MODEL_DIR=join(HOME,"models"); let PORT=+(process.env.NEXCODE_PORT||4173); const HOST=process.env.NEXCODE_HOST||"127.0.0.1", WORK=resolve(process.env.NEXCODE_WORKSPACE||process.argv[2]||process.cwd());
 await mkdir(HOME,{recursive:true,mode:0o700});
@@ -18,6 +19,8 @@ await mkdir(MODEL_DIR,{recursive:true,mode:0o700});
 const autoMode=createAutoModeStore({dbPath:process.env.NEXCODE_AUTO_MODE_DB||join(HOME,"auto-mode.sqlite"),intervalMs:Number(process.env.NEXCODE_AUTO_MODE_INTERVAL_MS)||5000});
 const asaasBillingHandler=createAsaasBillingHandler({store:autoMode,env:process.env});
 if(asaasBillingHandler)autoMode.addHandler("billing.reminder",asaasBillingHandler);
+const prospectingHandler=createProspectingHandler({env:process.env});
+if(prospectingHandler)autoMode.addHandler("prospecting.scan",prospectingHandler);
 autoMode.start();
 const cf=join(HOME,"config.json"),mf=join(HOME,"memory.json"),sd=join(HOME,"skills");
 await mkdir(sd,{recursive:true,mode:0o700});
