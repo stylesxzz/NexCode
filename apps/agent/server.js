@@ -50,10 +50,10 @@ function refreshAutoHandlers(){
  if(hodleBillingHandler)autoMode.addHandler("billing.reminder",hodleBillingHandler);
  else if(process.env.NEXCODE_BILLING_PROVIDER==="asaas"){const asaasBillingHandler=createAsaasBillingHandler({store:autoMode,env:process.env});if(asaasBillingHandler)autoMode.addHandler("billing.reminder",asaasBillingHandler);else autoMode.removeHandler("billing.reminder")}
  else autoMode.removeHandler("billing.reminder");
+ if(cfg.hodle?.apiKey||process.env.HODLE_API_KEY)autoMode.addHandler("billing.hodle_webhook",async ({event})=>reconcileHodlePaymentEvent({event,settings:{...(cfg.hodle||{}),apiKey:cfg.hodle?.apiKey||process.env.HODLE_API_KEY,publicUrl:cfg.publicUrl||""},store:autoMode}));
+ else autoMode.removeHandler("billing.hodle_webhook");
 }
 refreshAutoHandlers();
-if(cfg.hodle?.apiKey||process.env.HODLE_API_KEY)autoMode.addHandler("billing.hodle_webhook",async ({event})=>reconcileHodlePaymentEvent({event,settings:{...(cfg.hodle||{}),apiKey:cfg.hodle?.apiKey||process.env.HODLE_API_KEY,publicUrl:cfg.publicUrl||""},store:autoMode}));
-else autoMode.removeHandler("billing.hodle_webhook");
 autoMode.start();
 
 cfg.mcp??=[];cfg.models??=[];cfg.roleModels??={};cfg.serviceIntegrations??=[];cfg.publicUrl??=process.env.NEXCODE_PUBLIC_URL||"";cfg.ownerPhone??="";cfg.setupComplete??=!!cfg.dashboardPasswordHash;delete cfg.audioModel;delete cfg.audioAccessStatus;const HOST=process.env.NEXCODE_HOST||(cfg.publicUrl?"0.0.0.0":"127.0.0.1");
