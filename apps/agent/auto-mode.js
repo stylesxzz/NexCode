@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import { Database } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 
 const isoNow = () => new Date().toISOString();
@@ -36,7 +36,7 @@ export function createAutoModeStore({
   onError = error => process.emitWarning(error)
 } = {}) {
   if (!dbPath) throw new Error("dbPath é obrigatório para o armazenamento do Auto Mode.");
-  const db = new DatabaseSync(dbPath);
+  const db = new Database(dbPath);
   db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
   db.exec(`
     CREATE TABLE IF NOT EXISTS auto_control (
