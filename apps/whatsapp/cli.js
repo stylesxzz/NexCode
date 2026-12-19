@@ -48,8 +48,9 @@ function log(message) {
 }
 
 async function startAgent() {
-  const host = process.env.NEXCODE_HOST || AGENT_HOST;
-  const childEnv = { ...process.env, NEXCODE_HOST: host };
+  const expectedPort = Number(process.env.NEXCODE_PORT || 4173);
+  const childEnv = { ...process.env };
+  if (!process.env.NEXCODE_HOST) delete childEnv.NEXCODE_HOST;
   if (!process.env.NEXCODE_PORT) delete childEnv.NEXCODE_PORT;
   agentProcess = spawn(process.execPath, ["apps/agent/server.js", WORKSPACE], {
     cwd: process.cwd(),
