@@ -76,6 +76,7 @@ const saveClients=async items=>{await writeFile(clientFile,JSON.stringify(items,
 const workflowFile=join(HOME,"workflows.json");
 const readWorkflows=async()=>{const value=transformSecrets(await read(workflowFile,[]),"decrypt");return Array.isArray(value)?value:[]};
 const saveWorkflows=async items=>{await writeFile(workflowFile,JSON.stringify(transformSecrets(items,"encrypt"),null,2),{mode:0o600});await chmod(workflowFile,0o600)};
+const initialWorkflows=await readWorkflows();if(hasPlainSecrets(initialWorkflows))await saveWorkflows(initialWorkflows);
 async function runWorkflow(flow,input){
  const nodes=Array.isArray(flow.nodes)?flow.nodes:[],edges=Array.isArray(flow.edges)?flow.edges:[];
  if(!nodes.length||nodes.length>100)throw Error("O fluxo precisa ter entre 1 e 100 nós.");
