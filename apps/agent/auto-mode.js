@@ -1,0 +1,493 @@
+import { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
+
+const isoNow = () => new Date().toISOString();
+const asJson = value => JSON.stringify(value ?? {});
+const parseJson = value => { try { return JSON.parse(value || "{}"); } catch { return {}; } };
+const dayMs = 24 * 60 * 60 * 1000;
+
+function dateIso(value, label) {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) throw new Error(label + " precisa ser uma data válida.");
+  return date.toISOString();
+}
+
+function publicRow(row) {
+  if (!row) return null;
+  const result = { ...row };
+  for (const key of ["payload_json", "details_json", "billing_channels_json", "consents_json"]) {
+    if (key in result) {
+      const target = key.replace("_json", "");
+      result[target] = parseJson(result[key]);
+      delete result[key];
+    }
+  }
+  for (const key of ["auto_enabled", "paused", "kill_switch", "marketing_consent", "billing_consent"]) {
+    if (key in result) result[key] = Boolean(result[key]);
+  }
+  return result;
+}
+
+export function createAutoModeStore({
+  dbPath,
+  handlers = {},
+  intervalMs = 5000,
+  workerId = "nexcode-" + randomUUID(),
+  onError = error => process.emitWarning(error)
+} = {}) {
+  if (!dbPath) throw new Error("dbPath é obrigatório para o armazenamento do Auto Mode.");
+  const db = new DatabaseSync(dbPath);
+  db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS auto_control (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      auto_enabled INTEGER NOT NULL DEFAULT 0,
+      paused INTEGER NOT NULL DEFAULT 0,
+      kill_switch INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+    INSERT OR IGNORE INTO auto_control(id, updated_at) VALUES (1, datetime('now'));
+    CREATE TABLE IF NOT EXISTS jobs (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'queued',
+      run_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      max_attempts INTEGER NOT NULL DEFAULT 5,
+      idempotency_key TEXT UNIQUE,
+      locked_by TEXT,
+      lease_until TEXT,
+      last_error TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS jobs_due_idx ON jobs(status, run_at);
+    CREATE TABLE IF NOT EXISTS leads (
+      id TEXT PRIMARY KEY,
+      company_name TEXT NOT NULL,
+      website TEXT,
+      source_url TEXT NOT NULL,
+      opportunity_reason TEXT NOT NULL,
+      contact_name TEXT,
+      contact_email TEXT,
+      contact_phone TEXT,
+      contact_permission TEXT NOT NULL DEFAULT 'unknown',
+      opt_out_at TEXT,
+      status TEXT NOT NULL DEFAULT 'new',
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      dedupe_key TEXT NOT NULL UNIQUE
+    );
+    CREATE INDEX IF NOT EXISTS leads_status_idx ON leads(status, created_at);
+    CREATE TABLE IF NOT EXISTS clients (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT,
+      phone TEXT,
+      billing_consent INTEGER NOT NULL DEFAULT 0,
+      billing_channels_json TEXT NOT NULL DEFAULT '[]',
+      consent_at TEXT,
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS contracts (
+      id TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL REFERENCES clients(id),
+      description TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL,
+      currency TEXT NOT NULL DEFAULT 'BRL',
+      billing_period_days INTEGER NOT NULL DEFAULT 30,
+      next_due_at TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
+      accepted_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS contracts_due_idx ON contracts(status, next_due_at);
+    CREATE TABLE IF NOT EXISTS invoices (
+      id TEXT PRIMARY KEY,
+      contract_id TEXT NOT NULL REFERENCES contracts(id),
+      due_at TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL,
+      currency TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'scheduled',
+      provider_reference TEXT,
+      created_at TEXT NOT NULL,
+      paid_at TEXT,
+      UNIQUE(contract_id, due_at)
+    );
+    CREATE INDEX IF NOT EXISTS invoices_status_idx ON invoices(status, due_at);
+    CREATE TABLE IF NOT EXISTS approvals (
+      id TEXT PRIMARY KEY,
+      action TEXT NOT NULL,
+      risk TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      details_json TEXT NOT NULL,
+      amount_cents INTEGER,
+      status TEXT NOT NULL DEFAULT 'pending',
+      requested_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      decided_at TEXT,
+      decision_note TEXT
+    );
+    CREATE INDEX IF NOT EXISTS approvals_pending_idx ON approvals(status, expires_at);
+    CREATE TABLE IF NOT EXISTS outreach_events (
+      id TEXT PRIMARY KEY,
+      lead_id TEXT NOT NULL REFERENCES leads(id),
+      channel TEXT NOT NULL,
+      content_hash TEXT NOT NULL,
+      sent_at TEXT,
+      provider_message_id TEXT,
+      status TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(lead_id, channel, content_hash)
+    );
+    CREATE TABLE IF NOT EXISTS audit_events (
+      id TEXT PRIMARY KEY,
+      actor TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target_type TEXT NOT NULL,
+      target_id TEXT,
+      details_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS audit_created_idx ON audit_events(created_at);
+  `);
+
+  let timer = null;
+  let tickRunning = false;
+  let closed = false;
+  const handlerMap = new Map(Object.entries(handlers));
+
+  const audit = (actor, action, targetType, targetId, details = {}) => {
+    db.prepare(`INSERT INTO audit_events(id, actor, action, target_type, target_id, details_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`).run(randomUUID(), actor || "owner", action, targetType, targetId || null, asJson(details), isoNow());
+  };
+
+  const enqueueJob = ({ kind, payload = {}, runAt = isoNow(), idempotencyKey, maxAttempts = 5 }) => {
+    const id = randomUUID();
+    try {
+      db.prepare(`INSERT INTO jobs(id, kind, payload_json, status, run_at, max_attempts, idempotency_key, created_at, updated_at)
+        VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?)`).run(id, kind, asJson(payload), dateIso(runAt, "runAt"), maxAttempts, idempotencyKey || null, isoNow(), isoNow());
+    } catch (error) {
+      if (String(error.message).includes("UNIQUE")) {
+        const existing = idempotencyKey ? db.prepare("SELECT * FROM jobs WHERE idempotency_key=?").get(idempotencyKey) : null;
+        if (existing) return publicRow(existing);
+      }
+      throw error;
+    }
+    audit("scheduler", "job.queued", "job", id, { kind, idempotencyKey: idempotencyKey || null });
+    return publicRow(db.prepare("SELECT * FROM jobs WHERE id=?").get(id));
+  };
+
+  const scheduleBillingReminders = () => {
+    const now = Date.now();
+    const horizon = now + 3 * dayMs;
+    const contracts = db.prepare("SELECT * FROM contracts WHERE status='active'").all();
+    let created = 0;
+    for (const contract of contracts) {
+      const due = new Date(contract.next_due_at).getTime();
+      if (!Number.isFinite(due) || due > horizon) continue;
+      const dueAt = new Date(due).toISOString();
+      const invoiceId = randomUUID();
+      db.prepare(`INSERT OR IGNORE INTO invoices(id, contract_id, due_at, amount_cents, currency, status, created_at)
+        VALUES (?, ?, ?, ?, ?, 'scheduled', ?)`).run(invoiceId, contract.id, dueAt, contract.amount_cents, contract.currency, isoNow());
+      const invoice = db.prepare("SELECT * FROM invoices WHERE contract_id=? AND due_at=?").get(contract.id, dueAt);
+      if (!invoice || invoice.status === "paid" || invoice.status === "cancelled") continue;
+      const runAt = new Date(Math.max(now, due - 3 * dayMs)).toISOString();
+      const before = db.prepare("SELECT id FROM jobs WHERE idempotency_key=?").get("billing-reminder:" + invoice.id);
+      if (!before) {
+        enqueueJob({
+          kind: "billing.reminder",
+          payload: { invoiceId: invoice.id, contractId: contract.id, clientId: contract.client_id, dueAt, amountCents: contract.amount_cents, currency: contract.currency },
+          runAt,
+          idempotencyKey: "billing-reminder:" + invoice.id
+        });
+        created++;
+      }
+    }
+    return created;
+  };
+
+  const expireApprovals = () => {
+    db.prepare("UPDATE approvals SET status='expired', decided_at=? WHERE status='pending' AND expires_at<=?")
+      .run(isoNow(), isoNow());
+  };
+
+  const recoverExpiredLeases = () => {
+    db.prepare(`UPDATE jobs SET status=CASE WHEN attempts>=max_attempts THEN 'failed' ELSE 'queued' END,
+      locked_by=NULL, lease_until=NULL, run_at=?, updated_at=?, last_error='Worker reiniciado; lease expirado.'
+      WHERE status='running' AND lease_until<=?`).run(isoNow(), isoNow(), isoNow());
+  };
+
+  const runJobs = async (limit = 5) => {
+    let handled = 0;
+    while (!closed && handled < limit) {
+      const candidate = db.prepare("SELECT * FROM jobs WHERE status IN ('queued','retry') AND run_at<=? ORDER BY run_at, created_at LIMIT 1").get(isoNow());
+      if (!candidate) break;
+      const handler = handlerMap.get(candidate.kind);
+      if (!handler) {
+        db.prepare("UPDATE jobs SET status='blocked', last_error=?, updated_at=? WHERE id=? AND status IN ('queued','retry')")
+          .run("Conector/worker não configurado para " + candidate.kind + ".", isoNow(), candidate.id);
+        handled++;
+        continue;
+      }
+      const leaseUntil = new Date(Date.now() + 2 * 60 * 1000).toISOString();
+      const claimed = db.prepare(`UPDATE jobs SET status='running', attempts=attempts+1, locked_by=?, lease_until=?, updated_at=?
+        WHERE id=? AND status IN ('queued','retry')`).run(workerId, leaseUntil, isoNow(), candidate.id);
+      if (!claimed.changes) continue;
+      handled++;
+      try {
+        const payload = parseJson(candidate.payload_json);
+        await handler(payload, { job: publicRow(candidate), store: api });
+        db.prepare("UPDATE jobs SET status='succeeded', locked_by=NULL, lease_until=NULL, last_error=NULL, updated_at=? WHERE id=?")
+          .run(isoNow(), candidate.id);
+        if (candidate.kind === "billing.reminder") {
+          const invoiceId = payload.invoiceId;
+          db.prepare("UPDATE invoices SET status='awaiting_payment' WHERE id=? AND status='scheduled'").run(invoiceId);
+        }
+        audit("worker", "job.succeeded", "job", candidate.id, { kind: candidate.kind });
+      } catch (error) {
+        const attempts = candidate.attempts + 1;
+        const failed = attempts >= candidate.max_attempts;
+        const delay = Math.min(60 * 60 * 1000, 1000 * 2 ** Math.min(attempts, 12));
+        db.prepare(`UPDATE jobs SET status=?, run_at=?, locked_by=NULL, lease_until=NULL, last_error=?, updated_at=? WHERE id=?`)
+          .run(failed ? "failed" : "retry", new Date(Date.now() + delay).toISOString(), String(error?.message || error).slice(0, 1500), isoNow(), candidate.id);
+        audit("worker", failed ? "job.failed" : "job.retry", "job", candidate.id, { kind: candidate.kind, error: String(error?.message || error).slice(0, 500) });
+      }
+    }
+    return handled;
+  };
+
+  const tick = async () => {
+    if (closed || tickRunning) return;
+    tickRunning = true;
+    try {
+      scheduleBillingReminders();
+      expireApprovals();
+      recoverExpiredLeases();
+      await runJobs();
+    } catch (error) { onError(error); }
+    finally { tickRunning = false; }
+  };
+
+  const api = {
+    getStatus() {
+      const control = db.prepare("SELECT * FROM auto_control WHERE id=1").get();
+      const counts = db.prepare("SELECT status, COUNT(*) AS count FROM jobs GROUP BY status").all();
+      const contracts = db.prepare("SELECT COUNT(*) AS count FROM contracts WHERE status='active'").get().count;
+      const pendingApprovals = db.prepare("SELECT COUNT(*) AS count FROM approvals WHERE status='pending'").get().count;
+      return {
+        enabled: Boolean(control.auto_enabled),
+        paused: Boolean(control.paused),
+        killSwitch: Boolean(control.kill_switch),
+        updatedAt: control.updated_at,
+        jobs: Object.fromEntries(counts.map(row => [row.status, row.count])),
+        activeContracts: contracts,
+        pendingApprovals,
+        billingIndependent: true,
+        billingReminderHandlerConfigured: handlerMap.has("billing.reminder"),
+        prospectingHandlerConfigured: handlerMap.has("prospecting.scan"),
+        outreachHandlerConfigured: handlerMap.has("outreach.send"),
+        autonomousSalesReady: handlerMap.has("prospecting.scan") && handlerMap.has("outreach.send")
+      };
+    },
+    setControl(action, actor = "owner") {
+      const current = db.prepare("SELECT * FROM auto_control WHERE id=1").get();
+      let enabled = Boolean(current.auto_enabled), paused = Boolean(current.paused), kill = Boolean(current.kill_switch);
+      if (action === "on") { enabled = true; paused = false; kill = false; }
+      else if (action === "off") { enabled = false; paused = false; }
+      else if (action === "pause") { if (!enabled) throw new Error("O Auto Mode já está desligado."); paused = true; }
+      else if (action === "resume") { if (!enabled) throw new Error("Ative o Auto Mode antes de retomar."); if (kill) throw new Error("O kill switch está ativo. Use /auto on após revisar a configuração."); paused = false; }
+      else if (action === "stop") { enabled = false; paused = false; kill = true; }
+      else if (action === "status") return this.getStatus();
+      else throw new Error("Ação inválida. Use on, off, pause, resume, stop ou status.");
+      db.prepare("UPDATE auto_control SET auto_enabled=?, paused=?, kill_switch=?, updated_at=? WHERE id=1")
+        .run(Number(enabled), Number(paused), Number(kill), isoNow());
+      audit(actor, "auto." + action, "auto_control", "1", { enabled, paused, killSwitch: kill });
+      return this.getStatus();
+    },
+    createLead(input, actor = "owner") {
+      const name = String(input.companyName || "").trim();
+      const sourceUrl = String(input.sourceUrl || "").trim();
+      const reason = String(input.opportunityReason || "").trim();
+      if (!name || !sourceUrl || !reason) throw new Error("Informe companyName, sourceUrl e opportunityReason.");
+      const parsed = new URL(sourceUrl);
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password) throw new Error("sourceUrl precisa ser HTTPS público.");
+      const website = String(input.website || "").trim();
+      const dedupeKey = (input.dedupeKey || parsed.hostname.toLowerCase() || name.toLowerCase()).toString().slice(0, 300);
+      const id = randomUUID(), now = isoNow();
+      try {
+        db.prepare(`INSERT INTO leads(id, company_name, website, source_url, opportunity_reason, contact_name, contact_email,
+          contact_phone, contact_permission, status, notes, created_at, updated_at, dedupe_key)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?)`).run(
+          id, name.slice(0, 180), website || null, parsed.toString(), reason.slice(0, 1000),
+          input.contactName || null, input.contactEmail || null, input.contactPhone || null,
+          input.contactPermission || "unknown", String(input.notes || "").slice(0, 2000), now, now, dedupeKey
+        );
+      } catch (error) { if (String(error.message).includes("UNIQUE")) throw new Error("Lead duplicado: domínio ou identificador já cadastrado."); throw error; }
+      audit(actor, "lead.created", "lead", id, { companyName: name });
+      return publicRow(db.prepare("SELECT * FROM leads WHERE id=?").get(id));
+    },
+    listLeads({ limit = 50, status } = {}) {
+      const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
+      return (status
+        ? db.prepare("SELECT * FROM leads WHERE status=? ORDER BY created_at DESC LIMIT ?").all(status, safeLimit)
+        : db.prepare("SELECT * FROM leads ORDER BY created_at DESC LIMIT ?").all(safeLimit)).map(publicRow);
+    },
+    createClient(input, actor = "owner") {
+      const name = String(input.name || "").trim();
+      const email = String(input.email || "").trim();
+      const phone = String(input.phone || "").trim();
+      if (!name || (!email && !phone)) throw new Error("Informe nome e pelo menos e-mail ou telefone.");
+      const channels = Array.isArray(input.billingChannels) ? [...new Set(input.billingChannels.filter(x => ["email", "whatsapp"].includes(x)))] : [];
+      const consent = input.billingConsent === true;
+      if (consent && !channels.length) throw new Error("Informe o canal autorizado para lembretes de cobrança.");
+      const id = randomUUID(), now = isoNow();
+      db.prepare(`INSERT INTO clients(id, name, email, phone, billing_consent, billing_channels_json, consent_at, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`).run(id, name.slice(0, 180), email || null, phone || null, Number(consent), asJson(channels), consent ? now : null, now, now);
+      audit(actor, "client.created", "client", id, { billingConsent: consent, channels });
+      return publicRow(db.prepare("SELECT * FROM clients WHERE id=?").get(id));
+    },
+    listClients({ limit = 50 } = {}) {
+      const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
+      return db.prepare("SELECT * FROM clients ORDER BY created_at DESC LIMIT ?").all(safeLimit).map(publicRow);
+    },
+    createContract(input, actor = "owner") {
+      const client = db.prepare("SELECT * FROM clients WHERE id=?").get(String(input.clientId || ""));
+      if (!client) throw new Error("Cliente não encontrado.");
+      if (input.accepted !== true || !input.acceptedAt) throw new Error("Contrato só pode ser ativado após aceite explícito e registrado.");
+      const amount = Number(input.amountCents);
+      const period = Math.max(1, Math.min(366, Number(input.billingPeriodDays) || 30));
+      if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("amountCents deve ser um inteiro positivo.");
+      const due = dateIso(input.nextDueAt, "nextDueAt"), id = randomUUID(), now = isoNow();
+      db.prepare(`INSERT INTO contracts(id, client_id, description, amount_cents, currency, billing_period_days, next_due_at, status, accepted_at, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`).run(id, client.id, String(input.description || "Serviço NexCode").slice(0, 500), amount, String(input.currency || "BRL").toUpperCase(), period, due, dateIso(input.acceptedAt, "acceptedAt"), now, now);
+      audit(actor, "contract.created", "contract", id, { clientId: client.id, amountCents: amount, dueAt: due });
+      scheduleBillingReminders();
+      return publicRow(db.prepare("SELECT * FROM contracts WHERE id=?").get(id));
+    },
+    listContracts({ limit = 100 } = {}) {
+      const safeLimit = Math.max(1, Math.min(300, Number(limit) || 100));
+      return db.prepare("SELECT * FROM contracts ORDER BY created_at DESC LIMIT ?").all(safeLimit);
+    },
+    listInvoices({ limit = 100 } = {}) {
+      const safeLimit = Math.max(1, Math.min(300, Number(limit) || 100));
+      return db.prepare("SELECT * FROM invoices ORDER BY due_at DESC LIMIT ?").all(safeLimit);
+    },
+    recordVerifiedPayment({ invoiceId, providerReference, amountCents, verified = false }, actor = "payment-webhook") {
+      if (verified !== true) throw new Error("Pagamento só pode ser registrado após validação criptográfica do provedor.");
+      const invoice = db.prepare("SELECT * FROM invoices WHERE id=?").get(String(invoiceId || ""));
+      if (!invoice) throw new Error("Cobrança não encontrada.");
+      if (invoice.status === "paid") return publicRow(invoice);
+      if (Number(amountCents) !== invoice.amount_cents) throw new Error("Valor confirmado não corresponde ao valor da cobrança.");
+      const contract = db.prepare("SELECT * FROM contracts WHERE id=?").get(invoice.contract_id);
+      if (!contract || contract.status !== "active") throw new Error("Contrato não está ativo.");
+      const paidAt = isoNow();
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        db.prepare("UPDATE invoices SET status='paid', provider_reference=?, paid_at=? WHERE id=?")
+          .run(String(providerReference || "").slice(0, 240), paidAt, invoice.id);
+        const nextDue = new Date(new Date(contract.next_due_at).getTime() + contract.billing_period_days * dayMs).toISOString();
+        db.prepare("UPDATE contracts SET next_due_at=?, updated_at=? WHERE id=?").run(nextDue, paidAt, contract.id);
+        audit(actor, "invoice.paid", "invoice", invoice.id, { providerReference, amountCents, nextDue });
+        db.exec("COMMIT");
+      } catch (error) { db.exec("ROLLBACK"); throw error; }
+      return publicRow(db.prepare("SELECT * FROM invoices WHERE id=?").get(invoice.id));
+    },
+    requestApproval(input, actor = "owner") {
+      const action = String(input.action || "").trim(), summary = String(input.summary || "").trim();
+      if (!action || !summary) throw new Error("Informe action e summary para a aprovação.");
+      const expiresAt = dateIso(input.expiresAt || new Date(Date.now() + dayMs).toISOString(), "expiresAt");
+      const id = randomUUID(), now = isoNow();
+      db.prepare(`INSERT INTO approvals(id, action, risk, summary, details_json, amount_cents, status, requested_at, expires_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`).run(id, action.slice(0, 120), String(input.risk || "sensitive"), summary.slice(0, 1000), asJson(input.details || {}), Number.isSafeInteger(Number(input.amountCents)) ? Number(input.amountCents) : null, now, expiresAt);
+      audit(actor, "approval.requested", "approval", id, { action });
+      return publicRow(db.prepare("SELECT * FROM approvals WHERE id=?").get(id));
+    },
+    decideApproval(id, decision, note = "", actor = "owner") {
+      if (!["approved", "rejected"].includes(decision)) throw new Error("Decisão deve ser approved ou rejected.");
+      const item = db.prepare("SELECT * FROM approvals WHERE id=?").get(id);
+      if (!item) throw new Error("Aprovação não encontrada.");
+      if (item.status !== "pending") throw new Error("Esta aprovação não está mais pendente.");
+      if (new Date(item.expires_at).getTime() <= Date.now()) {
+        db.prepare("UPDATE approvals SET status='expired', decided_at=? WHERE id=?").run(isoNow(), id);
+        throw new Error("A aprovação expirou. Crie uma nova solicitação.");
+      }
+      db.prepare("UPDATE approvals SET status=?, decided_at=?, decision_note=? WHERE id=?")
+        .run(decision, isoNow(), String(note).slice(0, 1000), id);
+      audit(actor, "approval." + decision, "approval", id, { note });
+      return publicRow(db.prepare("SELECT * FROM approvals WHERE id=?").get(id));
+    },
+    listApprovals({ status = "pending", limit = 100 } = {}) {
+      const safeLimit = Math.max(1, Math.min(300, Number(limit) || 100));
+      return (status === "all"
+        ? db.prepare("SELECT * FROM approvals ORDER BY requested_at DESC LIMIT ?").all(safeLimit)
+        : db.prepare("SELECT * FROM approvals WHERE status=? ORDER BY requested_at DESC LIMIT ?").all(status, safeLimit)).map(publicRow);
+    },
+    listJobs({ status = "all", limit = 100 } = {}) {
+      const safeLimit = Math.max(1, Math.min(300, Number(limit) || 100));
+      return (status === "all" ? db.prepare("SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?").all(safeLimit)
+        : db.prepare("SELECT * FROM jobs WHERE status=? ORDER BY created_at DESC LIMIT ?").all(status, safeLimit)).map(publicRow);
+    },
+    listAudit({ limit = 100 } = {}) {
+      const safeLimit = Math.max(1, Math.min(500, Number(limit) || 100));
+      return db.prepare("SELECT * FROM audit_events ORDER BY created_at DESC LIMIT ?").all(safeLimit).map(publicRow);
+    },
+    addHandler(kind, handler) {
+      if (typeof handler !== "function") throw new Error("Handler precisa ser uma função.");
+      handlerMap.set(kind, handler);
+      return true;
+    },
+    enqueueJob,
+    scheduleBillingReminders,
+    async runOnce() { await tick(); return this.getStatus(); },
+    start() {
+      if (timer || closed) return;
+      recoverExpiredLeases();
+      void tick();
+      timer = setInterval(() => void tick(), intervalMs);
+      timer.unref?.();
+    },
+    close() {
+      closed = true;
+      if (timer) clearInterval(timer);
+      timer = null;
+      db.close();
+    }
+  };
+  return api;
+}
+
+export function isSensitiveAutoAction(action, risk = "normal") {
+  const sensitive = /payment|billing|purchase|buy|subscription|renew|contract|agreement|sign|publish|dns|domain|license|licence|delete|remove|irreversible|credential|secret|send_outreach|discount|refund|transfer/i;
+  return String(risk).toLowerCase() === "sensitive" || sensitive.test(String(action));
+}
+
+export async function handleAutoCommand(store, text) {
+  const command = String(text || "").trim();
+  const match = command.match(/^\/auto(?:\s+(on|off|pause|resume|stop|status|report))?$/i);
+  if (!match) return null;
+  const action = (match[1] || "status").toLowerCase();
+  if (action === "report" || action === "status") {
+    const status = store.getStatus();
+    return [
+      "NexCode Auto Mode",
+      "Prospecção: " + (status.enabled ? (status.paused ? "PAUSADA" : "LIGADA") : "DESLIGADA"),
+      "Kill switch: " + (status.killSwitch ? "ATIVO" : "inativo"),
+      "Contratos ativos: " + status.activeContracts,
+      "Aprovações pendentes: " + status.pendingApprovals,
+      "Fila: " + Object.entries(status.jobs).map(([name, count]) => name + "=" + count).join(", "),
+      "Vendas automáticas prontas: " + (status.autonomousSalesReady ? "sim" : "não — faltam conectores de prospecção e envio"),
+      "Cobrança independente: ativa no agendador; envio depende do conector de cobrança configurado."
+    ].join("\n");
+  }
+  const status = store.setControl(action, "whatsapp-owner");
+  if (action === "on" && !status.autonomousSalesReady) {
+    return "Auto Mode marcado como ligado, mas a prospecção e o envio externo ainda não serão executados: configure e valide os conectores de descoberta e comunicação. Cobranças de contratos continuam independentes.";
+  }
+  return "Auto Mode: " + (status.enabled ? (status.paused ? "pausado" : "ligado") : "desligado") + (status.killSwitch ? " (kill switch ativo)" : "") + ". A cobrança recorrente permanece independente.";
+}
