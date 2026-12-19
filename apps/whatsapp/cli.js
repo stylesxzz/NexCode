@@ -458,6 +458,8 @@ async function handleAdminCommand(sock, jid, text) {
 
 async function runRenewalReminders(sock) {
   const now=new Date(),today=new Date(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()));
+  const integrationSettings=await agentApi("/api/integrations"),hodle=integrationSettings.hodle||{};
+  if(!hodle.kycApproved||!hodle.thirdPartyDepositsEnabled){log("Cobranças pausadas: confirme KYC aprovado e Pix de terceiros habilitado pela Hodle no painel.");return}
   const {clients}=await agentApi("/api/clients");
   for(const client of clients||[]){
     if(!client.active||!client.dueDate)continue;
