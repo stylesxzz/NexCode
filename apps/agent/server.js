@@ -494,14 +494,14 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
   if(u.pathname==="/api/integrations"&&req.method==="GET"){const h=cfg.hodle||{},e=cfg.email||{},webhookSecrets={};for(const [event,item] of Object.entries(h.webhookSecrets||{}))webhookSecrets[event]={secret:item.secret?"••••••••":""};return send(res,200,{publicUrl:cfg.publicUrl||"",nvidiaApiKey:cfg.nvidiaApiKey?"••••••••":"",imageProvider:cfg.imageProvider||"nvidia-flux",imageModel:cfg.imageModel||"black-forest-labs/flux-3-image-klein",visionModel:cfg.visionModel||"nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",visionBaseUrl:cfg.visionBaseUrl||"https://integrate.api.nvidia.com/v1",hodle:{environment:h.environment||"sandbox",apiKey:h.apiKey?"••••••••":"",walletAddress:h.walletAddress||"",asset:h.asset||"USDT",network:h.network||"polygon",subAccountId:h.subAccountId||"",counterpartyName:h.counterpartyName||"",counterpartyCountry:h.counterpartyCountry||"BR",walletReason:h.walletReason||"Purchase of digital assets for my own wallet",kycApproved:h.kycApproved===true,thirdPartyDepositsEnabled:h.thirdPartyDepositsEnabled===true,webhookSecrets},email:{host:e.host||"",port:e.port||587,secure:!!e.secure,user:e.user||"",pass:e.pass?"••••••••":"",from:e.from||""}})}
   if(u.pathname==="/api/integrations/test/smtp"&&req.method==="POST"){
     if(!process.env.NEXCODE_WHATSAPP_BRIDGE_URL||!process.env.NEXCODE_WHATSAPP_BRIDGE_TOKEN)throw Error("Inicie a edição WhatsApp para testar SMTP pela bridge local.");
-    if(!cfg.email?.host||!cfg.email?.user||!cfg.email?.pass)throw Error("Configure host, usuário e senha SMTP antes do teste.");
-    const response=await fetch(process.env.NEXCODE_WHATSAPP_BRIDGE_URL+"/verify-smtp",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+process.env.NEXCODE_WHATSAPP_BRIDGE_TOKEN},body:JSON.stringify({email:cfg.email}),signal:AbortSignal.timeout(15000)});
+    const b=await body(req),email={...(cfg.email||{}),...(b.email||{})};if(!email.pass)email.pass=cfg.email?.pass;if(!email.host||!email.user||!email.pass)throw Error("Configure host, usuário e senha SMTP antes do teste.");
+    const response=await fetch(process.env.NEXCODE_WHATSAPP_BRIDGE_URL+"/verify-smtp",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+process.env.NEXCODE_WHATSAPP_BRIDGE_TOKEN},body:JSON.stringify({email}),signal:AbortSignal.timeout(15000)});
     const result=await response.json().catch(()=>({}));
     if(!response.ok)throw Error(result.error||"Falha ao validar SMTP.");
     return send(res,200,{ok:true,message:"Conexão SMTP validada."});
   }
   if(u.pathname==="/api/integrations/test/nvidia"&&req.method==="POST"){
-    const key=cfg.nvidiaApiKey||process.env.NVIDIA_API_KEY;if(!key)throw Error("Cadastre a chave NVIDIA antes do teste.");
+    const b=await body(req),key=String(b.apiKey||cfg.nvidiaApiKey||process.env.NVIDIA_API_KEY||"").trim();if(!key)throw Error("Cadastre a chave NVIDIA antes do teste.");
     const response=await fetch("https://integrate.api.nvidia.com/v1/models",{headers:{authorization:"Bearer "+key},signal:AbortSignal.timeout(15000)});
     const result=await response.json().catch(()=>({}));
     if(!response.ok)throw Error(result.error?.message||"Falha ao validar a API NVIDIA.");
