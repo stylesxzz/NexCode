@@ -51,7 +51,7 @@ function refreshAutoHandlers(){
  if(hodleBillingHandler)autoMode.addHandler("billing.reminder",hodleBillingHandler);
  else if(process.env.NEXCODE_BILLING_PROVIDER==="asaas"&&notificationChannelReady){const asaasBillingHandler=createAsaasBillingHandler({store:autoMode,env:billingEnv,settings:{email:cfg.email||{}}});if(asaasBillingHandler)autoMode.addHandler("billing.reminder",asaasBillingHandler);else autoMode.removeHandler("billing.reminder")}
  else autoMode.removeHandler("billing.reminder");
- if(emailChannelReady||whatsappChannelReady)autoMode.addHandler("outreach.send",createOutreachHandler({store:autoMode,env:billingEnv,settings:{email:cfg.email||{}}}));
+ if(emailChannelReady||(billingEnv.NEXCODE_WHATSAPP_BRIDGE_URL&&billingEnv.NEXCODE_WHATSAPP_BRIDGE_TOKEN))autoMode.addHandler("outreach.send",createOutreachHandler({store:autoMode,env:billingEnv,settings:{email:cfg.email||{}}}));
  else autoMode.removeHandler("outreach.send");
  if(cfg.hodle?.apiKey||process.env.HODLE_API_KEY)autoMode.addHandler("billing.hodle_webhook",async ({event})=>reconcileHodlePaymentEvent({event,settings:{...(cfg.hodle||{}),apiKey:cfg.hodle?.apiKey||process.env.HODLE_API_KEY,publicUrl:cfg.publicUrl||""},store:autoMode}));
  else autoMode.removeHandler("billing.hodle_webhook");
