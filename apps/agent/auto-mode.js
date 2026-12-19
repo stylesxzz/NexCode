@@ -440,6 +440,8 @@ export function createAutoModeStore({
     addHandler(kind, handler) {
       if (typeof handler !== "function") throw new Error("Handler precisa ser uma função.");
       handlerMap.set(kind, handler);
+      db.prepare("UPDATE jobs SET status='queued', run_at=?, updated_at=?, last_error=NULL WHERE kind=? AND status='blocked' AND last_error LIKE 'Conector/worker não configurado%'")
+        .run(isoNow(), isoNow(), kind);
       return true;
     },
     enqueueJob,
