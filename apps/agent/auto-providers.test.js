@@ -129,7 +129,7 @@ describe("Hodle-first recurring billing", () => {
         apiKey: "hodle_sandbox_key", environment: "sandbox", walletAddress: "0x1111111111111111111111111111111111111111",
         asset: "USDT", network: "polygon", counterpartyName: "Titular da carteira",
         counterpartyCountry: "BR", walletReason: "Purchase of digital assets for my own wallet",
-        thirdPartyDepositsEnabled: true
+        kycApproved: true, thirdPartyDepositsEnabled: true
       },
       env: { RESEND_API_KEY: "resend-key", NEXCODE_EMAIL_FROM: "NexCode <billing@example.com>" },
       fetchImpl: async (url, options = {}) => {
@@ -151,7 +151,7 @@ describe("Hodle-first recurring billing", () => {
   it("blocks third-party invoices until Hodle explicitly enables third-party Pix", async () => {
     const handler = createHodleBillingHandler({
       store: { getInvoiceContext: () => ({ id: "invoice-1", amount_cents: 10000, status: "scheduled", billing_consent: true, billing_channels: ["email"], client_status: "active" }) },
-      settings: { apiKey: "hodle_key", thirdPartyDepositsEnabled: false }
+      settings: { apiKey: "hodle_key", kycApproved: true, thirdPartyDepositsEnabled: false }
     });
     await expect(handler({ invoiceId: "invoice-1" })).rejects.toThrow(/habilitar depósitos Pix de terceiros/);
   });
