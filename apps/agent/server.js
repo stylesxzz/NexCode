@@ -488,6 +488,18 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
     if(provider.includes("whatsapp cloud")||provider.includes("meta cloud")||provider.includes("meta whatsapp")){
       const phoneId=String(item.account||"").trim();if(!secret||!phoneId)throw Error("Informe o token no campo secreto e o Phone Number ID no campo conta.");const response=await fetch("https://graph.facebook.com/"+String(process.env.WHATSAPP_GRAPH_API_VERSION||"v23.0")+"/"+encodeURIComponent(phoneId)+"?fields=id,display_phone_number,verified_name",{headers:{authorization:"Bearer "+secret},signal:AbortSignal.timeout(15000)});const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error?.message||"Falha ao validar WhatsApp Cloud.");return send(res,200,{ok:true,message:"WhatsApp Cloud conectado.",phone:result.display_phone_number||null});
     }
+    if(item.type==="api"&&item.endpoint){
+      const supported=["openai-compatible","openai","openrouter","nvidia","groq","together","mistral","deepseek","fireworks","cerebras","perplexity","cohere","ollama"];
+      if(supported.some(name=>provider.includes(name))){
+        const endpoint=new URL(item.endpoint),base=endpoint.origin+endpoint.pathname.replace(/\\/+$/,""),ollama=provider.includes("ollama");
+        const target=ollama?(base.endsWith("/api")?base+"/tags":base+"/api/tags"):(base.endsWith("/v1")?base+"/models":base+"/v1/models");
+        const headers={};if(secret)headers.authorization="Bearer "+secret;
+        const response=await fetch(target,{headers,signal:AbortSignal.timeout(15000)});const result=await response.json().catch(()=>({}));
+        if(!response.ok)throw Error(result.error?.message||result.message||"Falha ao validar endpoint de modelos.");
+        const models=Array.isArray(result.data)?result.data:Array.isArray(result.models)?result.models:null;
+        return send(res,200,{ok:true,message:"Endpoint de modelos conectado.",models:models?models.length:null});
+      }
+    }
     return send(res,400,{error:"Ainda não há teste seguro disponível para este provedor. O cadastro fica salvo, mas o adaptador precisa ser implementado."});
   }
   if(u.pathname.startsWith("/api/service-integrations/")&&req.method==="DELETE"){const id=decodeURIComponent(u.pathname.split("/").pop()),before=cfg.serviceIntegrations.length;cfg.serviceIntegrations=cfg.serviceIntegrations.filter(x=>x.id!==id);if(before===cfg.serviceIntegrations.length)return send(res,404,{error:"Integração não encontrada."});await save();refreshAutoHandlers();return send(res,200,{ok:true})}
