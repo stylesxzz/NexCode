@@ -595,7 +595,13 @@ export async function handleAutoCommand(store, text) {
   }
   const status = store.setControl(action, "whatsapp-owner");
   if (action === "on" && !status.autonomousSalesReady) {
-    return "Auto Mode marcado como ligado, mas a prospecção e o envio externo ainda não serão executados: configure e valide os conectores de descoberta e comunicação. Cobranças de contratos continuam independentes.";
+    const missing = [];
+    if (!status.prospectingHandlerConfigured) missing.push("descoberta de empresas");
+    if (!status.outreachHandlerConfigured) missing.push("envio comercial autorizado");
+    return "Auto Mode ligado. " +
+      (status.prospectingHandlerConfigured ? "A descoberta de leads está agendada. " : "A descoberta de leads ainda não está configurada. ") +
+      "A operação completa de vendas ainda depende de: " + missing.join(" e ") +
+      ". Leads encontrados permanecem sem permissão de contato até a validação do canal. Cobranças de contratos ativos continuam independentes.";
   }
   return "Auto Mode: " + (status.enabled ? (status.paused ? "pausado" : "ligado") : "desligado") + (status.killSwitch ? " (kill switch ativo)" : "") + ". A cobrança recorrente permanece independente.";
 }
