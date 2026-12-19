@@ -16,7 +16,7 @@ const cf=join(HOME,"config.json"),mf=join(HOME,"memory.json"),sd=join(HOME,"skil
 await mkdir(sd,{recursive:true,mode:0o700});
 const read=async(p,d)=>{try{return JSON.parse(await readFile(p,"utf8"))}catch{return d}};
 const cfg=await read(cf,{baseUrl:"https://api.openai.com/v1",model:"",apiKey:"",autonomy:false,mcp:[],models:[]});
-cfg.mcp??=[];cfg.models??=[];
+cfg.mcp??=[];cfg.models??=[];cfg.integrations??=[];
 let mem=await read(mf,{nodes:[],edges:[]}),token=randomBytes(32).toString("hex"),code=String(Math.floor(100000+Math.random()*900000)),paired=false;
 const mcpLive=new Map(),oauthPending=new Map(),mcpToolMap=new Map(),localRuntimes=new Map();
 const knowledgeUploads=new Map(),knowledgeJobs=new Map();
@@ -256,6 +256,9 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
  if(u.pathname.startsWith("/api/knowledge/jobs/")&&req.method==="GET"){const j=knowledgeJobs.get(u.pathname.split("/").pop());if(!j)return send(res,404,{error:"Processamento inexistente."});return send(res,200,j)}
  if(u.pathname.startsWith("/api/knowledge/")&&u.pathname.endsWith("/skill")&&req.method==="POST")return send(res,201,await createSkillFromBook(decodeURIComponent(u.pathname.split("/")[3])));
  if(u.pathname.startsWith("/api/knowledge/")&&req.method==="DELETE")return send(res,200,{removed:await removeKnowledgeBook(decodeURIComponent(u.pathname.split("/").pop()))});
+ if(u.pathname==="/api/integrations"&&req.method==="GET"){return send(res,200,cfg.integrations.map(x=>({...x,secret:x.secret?"••••••••":"",hasSecret:!!x.secret})))}
+ if(u.pathname==="/api/integrations"&&req.method==="POST"){const b=await body(req),name=String(b.name||"").trim(),type=String(b.type||"").trim(),id=String(b.id||randomBytes(8).toString("hex"));if(!name||!type)throw Error("Informe nome e tipo da integração.");if(!["api","email","domain","payment","design","media","other"].includes(type))throw Error("Tipo de integração inválido.");const previous=cfg.integrations.find(x=>x.id===id);const secret=b.secret&&b.secret!=="••••••••"?String(b.secret):previous?.secret||"";const item={id,name,type,provider:String(b.provider||"").trim(),endpoint:String(b.endpoint||"").trim(),account:String(b.account||"").trim(),notes:String(b.notes||"").trim(),secret,enabled:b.enabled!==false,updatedAt:Date.now()};if(item.endpoint){const endpoint=new URL(item.endpoint);if(!["https:","http:"].includes(endpoint.protocol)||endpoint.protocol==="http:"&&!["localhost","127.0.0.1","::1","[::1]"].includes(endpoint.hostname))throw Error("Use HTTPS para serviços remotos; HTTP só é permitido em localhost.")}cfg.integrations=[...cfg.integrations.filter(x=>x.id!==id),item];await save();return send(res,200,{ok:true,integration:{...item,secret:item.secret?"••••••••":"",hasSecret:!!item.secret}})}
+ if(u.pathname.startsWith("/api/integrations/")&&req.method==="DELETE"){const id=decodeURIComponent(u.pathname.split("/").pop());cfg.integrations=cfg.integrations.filter(x=>x.id!==id);await save();return send(res,200,{ok:true})}
  if(u.pathname==="/api/config"&&req.method==="GET"){const c={...cfg,apiKey:cfg.apiKey?"••••••••":""};return send(res,200,c)}
  if(u.pathname==="/api/config"&&req.method==="POST"){const b=await body(req);for(const k of["baseUrl","model","autonomy","provider"])if(k in b)cfg[k]=b[k];if(b.apiKey&&b.apiKey!=="••••••••")cfg.apiKey=b.apiKey;await save();return send(res,200,{ok:true})}
 
