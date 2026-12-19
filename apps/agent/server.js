@@ -13,6 +13,7 @@ import { analyzeNvidiaMedia, createHodleDeposit, getHodleDeposit } from "./integ
 import { createAutoModeStore, handleAutoCommand, isSensitiveAutoAction } from "./auto-mode.js";
 import { createAsaasBillingHandler, createHodleBillingHandler, createOutreachHandler, verifyHodleWebhookSignature, reconcileHodlePaymentEvent } from "./auto-providers.js";
 import { createProspectingHandler } from "./auto-prospecting.js";
+import { createBusinessSite, deployVercelSite, createCloudflareDnsRecord } from "./business-fulfillment.js";
 
 const ROOT=resolve(fileURLToPath(new URL("../../",import.meta.url))), WEB=join(ROOT,"apps/web"), HOME=join(homedir(),".nexcode"), MODEL_DIR=join(HOME,"models"); let PORT=+(process.env.NEXCODE_PORT||4173); const WORK=resolve(process.env.NEXCODE_WORKSPACE||process.argv[2]||process.cwd());
 await mkdir(HOME,{recursive:true,mode:0o700});
@@ -55,6 +56,13 @@ function refreshAutoHandlers(){
  else autoMode.removeHandler("outreach.send");
  if(cfg.hodle?.apiKey||process.env.HODLE_API_KEY)autoMode.addHandler("billing.hodle_webhook",async ({event})=>reconcileHodlePaymentEvent({event,settings:{...(cfg.hodle||{}),apiKey:cfg.hodle?.apiKey||process.env.HODLE_API_KEY,publicUrl:cfg.publicUrl||""},store:autoMode}));
  else autoMode.removeHandler("billing.hodle_webhook");
+ if(serviceEntry("vercel","vercel-deploy")){
+  autoMode.addHandler("site.publish",async payload=>{const provider=serviceEntry("vercel","vercel-deploy");if(!provider?.secret||!provider.account)throw Error("Configure Vercel token e Project ID no painel.");const result=await deployVercelSite({work:WORK,siteDirectory:payload.siteDirectory,token:provider.secret,projectId:provider.account,name:payload.slug,customDomain:payload.customDomain||"",fetchImpl:fetch});await recordActivity("site_published",{label:"Site publicado: "+payload.businessName,url:result.url});return result});
+ }else autoMode.removeHandler("site.publish");
+ if(serviceEntry("cloudflare","cloudflare-dns")){
+  autoMode.addHandler("domain.dns.create",async payload=>{const provider=serviceEntry("cloudflare","cloudflare-dns"),parts=String(provider.account||"").split("|");if(!provider.secret||parts.length!==2)throw Error("Configure Cloudflare token e account como ZoneID|dominio-da-zona.");return createCloudflareDnsRecord({zoneId:parts[0],zoneName:parts[1],token:provider.secret,recordName:payload.name,type:payload.type,content:payload.content,proxied:payload.proxied===true})});
+ }else autoMode.removeHandler("domain.dns.create");
+ if(serviceEntry("cpanel","cpanel-email"))autoMode.removeHandler("email.mailbox.create");
 }
 refreshAutoHandlers();
 autoMode.start();
@@ -437,6 +445,9 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
   if(u.pathname==="/api/auto/status"&&req.method==="GET"){const status=autoMode.getStatus(),emailReady=!!((process.env.RESEND_API_KEY||serviceSecret("resend"))&&(process.env.NEXCODE_EMAIL_FROM||serviceAccount("resend")||serviceSecret("resend-from")))||!!(cfg.email?.host&&cfg.email?.user&&cfg.email?.pass&&cfg.email?.from&&process.env.NEXCODE_WHATSAPP_BRIDGE_URL&&process.env.NEXCODE_WHATSAPP_BRIDGE_TOKEN),whatsappReady=!!((process.env.WHATSAPP_CLOUD_ACCESS_TOKEN||serviceSecret("whatsapp-cloud"))&&(process.env.WHATSAPP_PHONE_NUMBER_ID||serviceAccount("whatsapp-cloud"))&&(process.env.WHATSAPP_TEMPLATE_BILLING||serviceSecret("whatsapp-billing-template")))||!!(process.env.NEXCODE_WHATSAPP_BRIDGE_URL&&process.env.NEXCODE_WHATSAPP_BRIDGE_TOKEN&&whatsappRuntime.ownerMatches===true);return send(res,200,{...status,billingReadiness:{kycApproved:cfg.hodle?.kycApproved===true,thirdPartyPixEnabled:cfg.hodle?.thirdPartyDepositsEnabled===true,hodleApiKeyConfigured:!!cfg.hodle?.apiKey,emailChannelReady:emailReady,whatsappChannelReady:whatsappReady}})}
   if(u.pathname==="/api/auto/control"&&req.method==="POST"){const b=await body(req);return send(res,200,{status:autoMode.setControl(String(b.action||""),"local-owner")})}
   if(u.pathname==="/api/auto/commands"&&req.method==="POST"){const b=await body(req),reply=await handleAutoCommand(autoMode,b.command);if(reply===null)return send(res,400,{error:"Comando inválido. Use /auto [on|off|pause|resume|stop|status|report]."});return send(res,200,{reply,status:autoMode.getStatus()})}
+  if(u.pathname==="/api/business/sites"&&req.method==="POST"){const b=await body(req),created=await createBusinessSite(b,WORK);await recordActivity("site_draft_created",{label:"Rascunho de site: "+created.businessName});return send(res,201,{created,approvalRequired:true})}
+  if(u.pathname==="/api/business/sites/publish"&&req.method==="POST"){const b=await body(req),siteDirectory=String(b.siteDirectory||"");if(!siteDirectory.startsWith("generated-sites/"))throw Error("Caminho do site inválido.");if(!serviceEntry("vercel","vercel-deploy"))throw Error("Cadastre e habilite a integração Vercel no painel antes de publicar.");const approval=autoMode.requestApproval({action:"site.publish",risk:"sensitive",summary:"Publicar site de "+String(b.businessName||"cliente"),details:{siteDirectory,businessName:String(b.businessName||"").slice(0,100),slug:String(b.slug||"").slice(0,80),customDomain:String(b.customDomain||"").trim().toLowerCase()}}, "local-owner");return send(res,201,{approval})}
+  if(u.pathname==="/api/business/dns"&&req.method==="POST"){const b=await body(req);if(!serviceEntry("cloudflare","cloudflare-dns"))throw Error("Cadastre e habilite Cloudflare DNS no painel.");const approval=autoMode.requestApproval({action:"domain.dns.create",risk:"sensitive",summary:"Criar DNS "+String(b.type||"")+" "+String(b.name||""),details:{type:String(b.type||"CNAME"),name:String(b.name||"").toLowerCase(),content:String(b.content||""),proxied:b.proxied===true}},"local-owner");return send(res,201,{approval})}
   if(u.pathname==="/api/auto/leads"&&req.method==="GET"){const status=u.searchParams.get("status")||undefined;return send(res,200,{items:autoMode.listLeads({status,limit:u.searchParams.get("limit")})})}
   if(u.pathname==="/api/auto/leads"&&req.method==="POST"){const b=await body(req);return send(res,201,{lead:autoMode.createLead(b,"local-owner")})}
   if(u.pathname.startsWith("/api/auto/leads/")&&u.pathname.endsWith("/contact")&&req.method==="POST"){const id=u.pathname.split("/")[4],b=await body(req);return send(res,200,{lead:autoMode.updateLeadContact(id,b,"local-owner")})}
