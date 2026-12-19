@@ -120,4 +120,18 @@ describe("persistent Auto Mode", () => {
     expect(store.listJobs()[0].status).toBe("succeeded");
     expect(store.listJobs()[0].id).toBe(job.id);
   });
+
+  it("schedules one daily prospecting scan only after Auto Mode is enabled", async () => {
+    let scans = 0;
+    const store = makeStore({ handlers: { "prospecting.scan": async () => { scans++; } } });
+    await store.runOnce();
+    expect(store.listJobs()).toHaveLength(0);
+    store.setControl("on");
+    expect(store.listJobs()).toHaveLength(1);
+    await store.runOnce();
+    expect(scans).toBe(1);
+    expect(store.listJobs()[0].status).toBe("succeeded");
+    await store.runOnce();
+    expect(store.listJobs()).toHaveLength(1);
+  });
 });
