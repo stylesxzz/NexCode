@@ -80,6 +80,13 @@ Depois de conectado, envie mensagens para a conversa **Mensagem para você** (se
 ## Comandos
 
 - `/status` — estado do agente e modelo ativo.
+- `/auto status` — status da operação comercial, tarefas e cobranças.
+- `/auto on` — ativa a prospecção autônoma (quando os conectores e limites estiverem configurados).
+- `/auto off` — interrompe novas prospecções; não pausa cobranças de contratos ativos.
+- `/auto pause`, `/auto resume`, `/auto stop`, `/auto report` — pausar, retomar, acionar parada de emergência e consultar relatório.
+- `/approve ID` — aprova uma ação sensível específica.
+- `/reject ID motivo` — rejeita uma ação sensível pendente.
+
 - `/skills` — lista Skills instaladas.
 - `/skills instalar https://.../SKILL.md` — instala uma Skill por HTTPS.
 - `/skills remover Nome` — remove uma Skill instalada.
