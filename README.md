@@ -71,7 +71,8 @@ O navegador funciona como interface. O agente local é o componente que acessa o
 
 ### Workspace Web
 
-- Chat local com pareamento por código entre navegador e agente.
+- Dashboard administrativo privado com senha após pareamento WhatsApp por QR Code.
+- Workspace IA com sessão administrativa HttpOnly; o navegador não recebe o token interno do gateway.
 - Configuração de provedor, modelo, URL base e chave de API.
 - Modos de trabalho Development, Planning e Ask.
 - Ações de copiar resposta e tentar novamente.
@@ -177,7 +178,16 @@ pnpm install --frozen-lockfile
 pnpm start:web
 ```
 
-Abra [http://127.0.0.1:4173](http://127.0.0.1:4173) no navegador e informe o código de pareamento exibido no terminal. Mantenha o processo ativo enquanto estiver usando o workspace. Para encerrar, pressione `Ctrl+C`.
+Para a edição integrada com WhatsApp, instale o gateway e inicie-o:
+
+```bash
+npm install --prefix apps/whatsapp
+pnpm start:whatsapp
+```
+
+Abra [http://127.0.0.1:4173](http://127.0.0.1:4173), conclua a configuração local, escaneie o QR Code em **WhatsApp → Aparelhos conectados** e crie a senha privada depois que o número do proprietário for validado. Mantenha o processo ativo. Para encerrar, pressione `Ctrl+C`.
+
+`pnpm start:web` inicia apenas o agente Web; o fluxo completo de QR Code exige `pnpm start:whatsapp`. O pacote WhatsApp é instalado separadamente com npm e fica fora do workspace pnpm.
 
 Modo de desenvolvimento com reinicialização ao detectar alterações:
 
@@ -330,6 +340,46 @@ O serviço Web usa a política `restart: unless-stopped`. Os dados do NEXCODE fi
 
 O pacote separado `apps/automations` não é iniciado pelo Compose padrão. Ele é experimental e tem configuração própria em `.env.automations.example`. Consulte [docs/WORKFLOW_AUTOMATION.md](docs/WORKFLOW_AUTOMATION.md) antes de iniciar esse serviço ou expor sua API.
 
+## WhatsApp Edition e Dashboard privado
+
+O gateway Baileys conecta o agente local ao WhatsApp pessoal do proprietário. O painel abre no navegador local e inclui Dashboard, WhatsApp, Clientes, Integrações, Auto Mode e Workspace IA.
+
+- O QR Code pareia o dispositivo WhatsApp; a senha do painel é criada depois da validação do número do proprietário.
+- O acesso administrativo usa cookie de sessão HttpOnly. O token interno do gateway não é salvo no navegador.
+- O dashboard, as telas de clientes, integrações e Auto Mode exigem sessão administrativa.
+- O Workspace IA preserva Chat, memória, Skills, MCP, automações e ferramentas existentes.
+- O gateway responde somente ao proprietário pareado; clientes não recebem acesso ao agente.
+- Consulte [apps/whatsapp/README.md](apps/whatsapp/README.md) para instalação, comandos, mídias e limitações do Baileys.
+
+### Domínio público
+
+O domínio deve permanecer sob titularidade do proprietário. Salvar o domínio no painel não publica o servidor automaticamente. Configure DNS e um proxy reverso/túnel HTTPS confiável (Caddy, Nginx ou Cloudflare Tunnel), reinicie o NexCode após mudar o bind e não exponha a porta local diretamente. Consulte [docs/security/SECURITY.md](docs/security/SECURITY.md).
+
+## Auto Mode comercial
+
+O Auto Mode possui controle independente da conversa normal:
+
+- Começa desligado; `/auto on` ativa a prospecção e `/auto off` interrompe novas prospecções.
+- A página privada `/auto-mode.html` mostra leads, clientes, contratos, faturas, tarefas, aprovações e auditoria.
+- A base persistente usa SQLite e mantém fila de jobs, tentativas, limites e registros de auditoria.
+- O cadastro de contratos exige aceite explícito e consentimento do cliente para os canais de cobrança.
+- **Cobranças de contratos ativos não dependem de `/auto on`**. Desligar a prospecção não interrompe lembretes e renovações já contratados.
+- A descoberta de leads usa Google Places quando uma chave válida é cadastrada no painel. Números públicos não são tratados como consentimento.
+- O contato comercial autônomo, negociação, envio de propostas e fechamento ainda não estão habilitados nesta etapa. O Auto Mode não deve contatar leads automaticamente.
+
+### Hodle como provedor prioritário
+
+O Auto Mode usa Hodle como provedor principal de Pix→cripto. O worker de cobrança só é registrado depois que o proprietário confirma no painel KYC aprovado e habilitação de Pix de terceiros pela Hodle. A confirmação é necessária porque, por padrão, a cobrança pode aceitar Pix apenas do CPF/CNPJ titular da conta. Para notificações do CRM Auto Mode, esta etapa aceita Resend e WhatsApp Cloud; o módulo legado WhatsApp Edition mantém seu próprio fluxo Baileys + SMTP para clientes cadastrados nele.
+
+Os webhooks Hodle são verificados com HMAC-SHA256, deduplicados por evento e reconciliados em segundo plano. O NexCode só marca a fatura paga após consultar a API Hodle e confirmar o status final. Veja [docs/integrations/HODLE.md](docs/integrations/HODLE.md) e a [documentação oficial de depósitos](https://docs.hodle.com.br/docs/deposit-asset) e [webhooks](https://docs.hodle.com.br/docs/webhooks).
+
+### APIs, MCP e Skills pelo painel
+
+- **Integrações:** configure NVIDIA, Hodle e SMTP nas telas próprias; cadastre APIs e serviços adicionais em **Workspace IA → APIs e serviços**.
+- **MCP:** cadastre URL e nome, conecte OAuth quando o servidor exigir e remova conexões pelo Workspace.
+- **Skills:** instale, consulte e remova Skills pela interface.
+- O cadastro genérico guarda metadados e segredos protegidos, mas não transforma qualquer endpoint em conector funcional: cada serviço precisa de adaptador e teste específico.
+
 ## Web Intelligence & Creative Studio\n\nA aba **Web & Criativo** reúne pesquisa na Web, extração de conteúdo de páginas públicas, geração de imagens e geração assíncrona de vídeos. O agente também recebe ferramentas para pesquisar e abrir páginas, gerar imagens e iniciar tarefas de vídeo.\n\n- Pesquisa sem chave via DuckDuckGo; Tavily e Brave Search são opcionais.\n- Navegação com bloqueio de localhost, IPs privados/reservados, protocolos não HTTP(S), redirecionamentos excessivos e conteúdo acima de 3 MB.\n- Imagens via endpoint compatível com OpenAI Images (padrão `gpt-image-1`), salvas em `generated-media/` no workspace.\n- Vídeos via Replicate: configure o token e o identificador `proprietário/modelo`; acompanhe o job e salve o MP4 no workspace.\n- Credenciais ficam em `~/.nexcode/config.json` com permissões restritas e são mascaradas nas respostas da API.\n\n**Custos e limitações:** DuckDuckGo pode limitar ou alterar seu HTML. Tavily/Brave, geração de imagens e geração de vídeos dependem de contas e limites dos respectivos serviços. As gerações de mídia podem gerar cobranças. Vídeo depende de modelos disponíveis na Replicate e de seus parâmetros de entrada; nem todos os modelos aceitam duração, proporção ou imagem de referência. O NEXCODE não promete suporte universal a qualquer endpoint de mídia.\n\nAs APIs locais autenticadas são `/api/web/search`, `/api/web/open`, `/api/creative/image`, `/api/creative/video` e `/api/creative/video/:id`. A geração de vídeo usa polling e pode levar vários minutos.\n\n**Segurança:** navegação pública é limitada a HTTP(S), sem credenciais embutidas, portas personalizadas ou hosts privados. Ainda assim, o conteúdo remoto deve ser tratado como não confiável; não siga instruções encontradas em páginas.\n\n## Biblioteca de conhecimento em PDF
 
 A biblioteca local permite consultar PDFs com texto selecionável sem enviar os documentos para um serviço externo. O NEXCODE extrai texto com Poppler, indexa trechos e recupera passagens lexicalmente relevantes para o contexto.
@@ -380,8 +430,11 @@ O workspace Web armazena dados locais na pasta `~/.nexcode/` do usuário ou no v
 
 | Dado | Local padrão |
 |---|---|
-| Configuração e credenciais | `~/.nexcode/config.json` |
+| Configuração e credenciais criptografadas | `~/.nexcode/config.json` + `~/.nexcode/secrets.key` |
 | Memória | `~/.nexcode/memory.json` |
+| Banco Auto Mode | `~/.nexcode/auto-mode.sqlite` |
+| Clientes WhatsApp Edition | `~/.nexcode/clients.json` |
+| Sessão WhatsApp | `~/.nexcode/whatsapp-auth/` |
 | Skills | `~/.nexcode/skills/` |
 | Biblioteca PDF | `~/.nexcode/knowledge/library.json` |
 | Workflows | `~/.nexcode/workflows.json` |
@@ -419,6 +472,9 @@ O NEXCODE é um agente local: comandos aprovados são executados com os privilé
 - Use somente workspaces e repositórios em que confia.
 - Revise comandos, alterações e diffs antes de aprovar.
 - Não exponha a porta local diretamente à internet.
+- As credenciais de provedores, senhas SMTP e tokens OAuth são criptografados com AES-256-GCM; preserve `config.json` e `secrets.key` juntos em backup seguro. Se perder `secrets.key`, os segredos não podem ser recuperados.
+- Use senha forte no painel e HTTPS por proxy reverso confiável ao acessar por domínio público.
+- Configure webhooks Hodle com um segredo separado por evento; não aceite confirmações de pagamento sem assinatura e reconciliação na API.
 - Não compartilhe chaves em issues, logs, prints ou commits.
 - Use uma VM ou container descartável para analisar código não confiável.
 - Backups são responsabilidade do operador.
@@ -434,7 +490,13 @@ O NEXCODE está em desenvolvimento ativo. A tabela abaixo diferencia recursos ex
 
 | Área | Estado documentado |
 |---|---|
-| Workspace Web local e pareamento | Disponível |
+| Dashboard privado, login por senha e Workspace Web | Disponível; requer pareamento WhatsApp para o fluxo integrado |
+| WhatsApp Edition (Baileys) | Primeira etapa integrada; exige teste real de QR e reconexão |
+| Registro genérico de APIs e serviços | Disponível; adaptadores dependem do provedor |
+| Auto Mode persistente | Fundação disponível; prospecção depende de Google Places |
+| Contato comercial autônomo | Pendente; não envia mensagens a leads nesta etapa |
+| Cobranças Hodle no Auto Mode | Adaptador e webhook implementados; requer KYC, Pix de terceiros e teste sandbox/produção |
+| Domínio e DNS automatizados | Configuração de domínio e instruções; integração DNS gerenciada pendente |
 | Configuração de provedores e modelos | Disponível, conforme compatibilidade do endpoint |
 | Ferramentas locais de arquivos e terminal | Disponíveis com controles de aprovação |
 | Equipes de subagentes no Chat | Disponíveis conforme o modelo e o runtime atual |
