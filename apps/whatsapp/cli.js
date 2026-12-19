@@ -10,10 +10,11 @@ import nodemailer from "nodemailer";
 import pino from "pino";
 const mediaLogger = pino({ level: "silent" });
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, basename } from "node:path";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 
 const HOME = join(homedir(), ".nexcode");
 const AUTH_DIR = join(HOME, "whatsapp-auth");
@@ -24,6 +25,10 @@ const AGENT_HOST = "127.0.0.1";
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_MEDIA_BYTES = 24 * 1024 * 1024;
 const MAX_HISTORY = 12;
+const BRIDGE_PORT = Number(process.env.NEXCODE_BRIDGE_PORT || 4174);
+const bridgeToken = randomBytes(32).toString("hex");
+process.env.NEXCODE_WHATSAPP_BRIDGE_URL = "http://127.0.0.1:" + BRIDGE_PORT;
+process.env.NEXCODE_WHATSAPP_BRIDGE_TOKEN = bridgeToken;
 
 await mkdir(AUTH_DIR, { recursive: true, mode: 0o700 });
 await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -37,6 +42,7 @@ const saveJson = (path, value) =>
 
 let history = await readJson(HISTORY_FILE, {});
 let agentProcess;
+let bridgeServer;
 let agentBaseUrl;
 let agentToken;
 let ownerAllowed = false;
@@ -264,6 +270,7 @@ async function shutdown(reason = "Encerrando.") {
   if (stopping) return;
   stopping = true;
   log(reason);
+  try { bridgeServer?.close(); } catch {}
   try { agentProcess?.kill("SIGTERM"); } catch {}
   setTimeout(() => process.exit(0), 500).unref();
 }
@@ -273,6 +280,37 @@ process.on("SIGTERM", () => shutdown("Serviço encerrado."));
 
 await startAgent();
 const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+const bridgeResponse=(res,status,data)=>{res.writeHead(status,{"content-type":"application/json; charset=utf-8","cache-control":"no-store"});res.end(JSON.stringify(data))};
+bridgeServer=createServer(async(req,res)=>{
+  if(req.method!=="POST")return bridgeResponse(res,405,{error:"Método não permitido."});
+  const provided=Buffer.from(String(req.headers.authorization||"").replace(/^Bearer /,"")),expected=Buffer.from(bridgeToken);
+  if(provided.length!==expected.length||!timingSafeEqual(provided,expected))return bridgeResponse(res,401,{error:"Bridge token inválido."});
+  let raw="",size=0;
+  try{for await(const chunk of req){size+=chunk.length;if(size>1024*1024)return bridgeResponse(res,413,{error:"Payload muito grande."});raw+=chunk.toString("utf8")}}
+  catch{return bridgeResponse(res,400,{error:"Falha ao ler requisição."})}
+  let data;try{data=JSON.parse(raw||"{}")}catch{return bridgeResponse(res,400,{error:"JSON inválido."})}
+  try{
+    if(req.url==="/send-whatsapp"){
+      if(!ownerAllowed||!sock.user?.id)return bridgeResponse(res,503,{error:"WhatsApp do proprietário não está conectado e validado."});
+      const phone=String(data.to||"").replace(/\D/g,"");if(!/^\d{10,15}$/.test(phone))return bridgeResponse(res,400,{error:"Telefone de destino inválido."});
+      const jid=phone+"@s.whatsapp.net",caption=String(data.text||"Cobrança NexCode").slice(0,1000),payload=String(data.pixPayload||"");
+      let sent;
+      if(payload){const png=await QRCode.toBuffer(payload,{type:"png",width:640,margin:2});sent=await sock.sendMessage(jid,{image:png,caption});await sendText(sock,jid,"Pix copia e cola:\n"+payload)}
+      else sent=await sock.sendMessage(jid,{text:String(data.text||"").slice(0,3500)});
+      if(data.invoiceUrl)await sendText(sock,jid,"Link seguro de pagamento: "+String(data.invoiceUrl).slice(0,1000));
+      return bridgeResponse(res,200,{id:sent?.key?.id||"baileys-sent"});
+    }
+    if(req.url==="/send-email"){
+      const email=data.email||{},to=String(data.to||"").trim(),subject=String(data.subject||"Cobrança NexCode").slice(0,180),textBody=String(data.text||"").slice(0,20000);
+      if(!email.host||!email.user||!email.pass||!email.from||!to)return bridgeResponse(res,400,{error:"Configuração SMTP incompleta."});
+      const transport=nodemailer.createTransport({host:String(email.host),port:Math.max(1,Math.min(65535,Number(email.port)||587)),secure:!!email.secure,auth:{user:String(email.user),pass:String(email.pass)}});
+      try{const info=await transport.sendMail({from:String(email.from),to,subject,text:textBody});return bridgeResponse(res,200,{id:info.messageId||"smtp-sent"})}
+      finally{transport.close()}
+    }
+    return bridgeResponse(res,404,{error:"Rota da bridge não encontrada."});
+  }catch(error){return bridgeResponse(res,502,{error:error.message||"Falha no serviço local."})}
+});
+bridgeServer.listen(BRIDGE_PORT,"127.0.0.1",()=>log("Bridge local de notificações ativa em 127.0.0.1:"+BRIDGE_PORT+"."));
 const sock = makeWASocket({
   auth: state,
   browser: Browsers.ubuntu("NexCode WhatsApp"),
