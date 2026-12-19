@@ -2,7 +2,7 @@ import http from "node:http";
 import { readFile, writeFile, mkdir, readdir, unlink, open as openFile, rename, stat, appendFile, chmod } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
-import { randomBytes, createHash, timingSafeEqual, createCipheriv, createDecipheriv } from "node:crypto";
+import { randomBytes, createHash, timingSafeEqual, createCipheriv, createDecipheriv, scryptSync } from "node:crypto";
 import { resolve, join, relative, isAbsolute, extname, basename } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -63,7 +63,10 @@ const needsSecretMigration=hasPlainSecrets(storedCfg);
 const cfg=transformSecrets(storedCfg,"decrypt");
 cfg.mcp??=[];cfg.models??=[];cfg.integrations??=[];
 
-let mem=await read(mf,{nodes:[],edges:[]}),token=randomBytes(32).toString("hex"),code=String(Math.floor(100000+Math.random()*900000)),paired=false;
+let mem=await read(mf,{nodes:[],edges:[]}),code=String(Math.floor(100000+Math.random()*900000));
+const sessions=new Map(),authAttempts=new Map();
+function issueSession(){const value=randomBytes(32).toString("hex");sessions.set(value,Date.now()+12*60*60*1000);return value}
+function allowAuthAttempt(req){const key=req.socket.remoteAddress||"unknown",now=Date.now(),entry=authAttempts.get(key)||{count:0,since:now};if(now-entry.since>15*60*1000){entry.count=0;entry.since=now}entry.count++;authAttempts.set(key,entry);return entry.count<=10}
 const mcpLive=new Map(),oauthPending=new Map(),mcpToolMap=new Map(),localRuntimes=new Map();
 const knowledgeUploads=new Map(),knowledgeJobs=new Map();
 const save=async()=>{await writeFile(cf,JSON.stringify(transformSecrets(cfg,"encrypt"),null,2),{mode:0o600});await chmod(cf,0o600)},saveMem=async()=>{await writeFile(mf,JSON.stringify(mem,null,2),{mode:0o600});await chmod(mf,0o600)};
@@ -286,8 +289,31 @@ async function agent(msgs,emit){
 }
 const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"http://localhost");
  if(u.pathname==="/oauth/callback"){const state=u.searchParams.get("state"),pending=oauthPending.get(state);if(!pending)return send(res,400,{error:"Estado OAuth inválido ou expirado."});oauthPending.delete(state);if(u.searchParams.get("error"))return send(res,400,{error:u.searchParams.get("error_description")||u.searchParams.get("error")});const serverCfg=cfg.mcp.find(x=>x.name===pending.name);const tokenData=await jsonFetch(pending.metadata.token_endpoint,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",code:u.searchParams.get("code"),redirect_uri:"http://127.0.0.1:"+PORT+"/oauth/callback",client_id:pending.client.client_id,code_verifier:pending.verifier})});serverCfg.oauthClient=pending.client;serverCfg.accessToken=tokenData.access_token;serverCfg.refreshToken=tokenData.refresh_token||"";await save();const mcp={...serverCfg};const tools=await connectMcp(mcp);serverCfg.status="connected";await save();res.writeHead(200,{"content-type":"text/html; charset=utf-8"});return res.end("<h2>Conta autorizada. MCP conectado ao Nexo.</h2><p>Você pode fechar esta aba e voltar ao agente.</p><script>setTimeout(()=>window.close(),1200)</script>")}
- if(u.pathname==="/api/pair"&&req.method==="POST"){if(!eq((await body(req)).code,code))return send(res,401,{error:"Código incorreto"});paired=true;return send(res,200,{token})}
- if(u.pathname.startsWith("/api/")&&(!paired||!eq(req.headers.authorization?.replace(/^Bearer /,""),token)))return send(res,401,{error:"Não pareado"});
+ if(u.pathname==="/api/auth/status"&&req.method==="GET")return send(res,200,{passwordConfigured:!!cfg.adminPasswordHash});
+ if(u.pathname==="/api/auth/login"&&req.method==="POST"){
+  if(!allowAuthAttempt(req))return send(res,429,{error:"Muitas tentativas. Aguarde 15 minutos."});
+  const b=await body(req),password=String(b.password||"");
+  if(!cfg.adminPasswordHash||!cfg.adminPasswordSalt||!eq(scryptSync(password,cfg.adminPasswordSalt,64).toString("hex"),cfg.adminPasswordHash))return send(res,401,{error:"Senha incorreta."});
+  return send(res,200,{token:issueSession(),expiresIn:43200});
+ }
+ if(u.pathname==="/api/pair"&&req.method==="POST"){
+  if(cfg.adminPasswordHash)return send(res,403,{error:"Use a senha de administrador."});
+  if(!allowAuthAttempt(req))return send(res,429,{error:"Muitas tentativas. Aguarde 15 minutos."});
+  if(!eq((await body(req)).code,code))return send(res,401,{error:"Código incorreto"});
+  return send(res,200,{token:issueSession(),setupRequired:true});
+ }
+ if(u.pathname.startsWith("/api/")){
+  const bearer=req.headers.authorization?.replace(/^Bearer /,"")||"",expires=sessions.get(bearer);
+  if(!expires||expires<Date.now()){sessions.delete(bearer);return send(res,401,{error:"Sessão expirada. Entre novamente."})}
+ }
+ if(u.pathname==="/api/auth/setup"&&req.method==="POST"){
+  if(cfg.adminPasswordHash)return send(res,409,{error:"A senha de administrador já foi configurada."});
+  const password=String((await body(req)).password||"");
+  if(password.length<12)return send(res,400,{error:"Use uma senha com pelo menos 12 caracteres."});
+  cfg.adminPasswordSalt=randomBytes(16).toString("hex");
+  cfg.adminPasswordHash=scryptSync(password,cfg.adminPasswordSalt,64).toString("hex");
+  await save();return send(res,200,{ok:true});
+ }
  if(u.pathname==="/api/status")return send(res,200,{workspace:WORK,model:activeModel().model,autonomy:cfg.autonomy});
  if(u.pathname==="/api/bookmarks"&&req.method==="GET")return send(res,200,await listBookmarks());
  if(u.pathname==="/api/bookmarks"&&req.method==="POST"){const b=await body(req);return send(res,201,await addBookmark(b.name,b.url))}
