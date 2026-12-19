@@ -307,7 +307,7 @@ export function createHodleBillingHandler({ store, settings = {}, env = process.
     const result = await requestJson(fetchImpl, "https://graph.facebook.com/" + encodeURIComponent(version) + "/" + encodeURIComponent(phoneNumberId) + "/messages", {
       method: "POST",
       headers: { authorization: "Bearer " + accessToken },
-      body: { messaging_product: "whatsapp", recipient_type: "individual", to: String(invoice.client_phone).replace(/\\D/g, ""), type: "template",
+      body: { messaging_product: "whatsapp", recipient_type: "individual", to: String(invoice.client_phone).replace(/\D/g, ""), type: "template",
         template: { name: templateName, language: { code: String(env.WHATSAPP_TEMPLATE_LANGUAGE || "pt_BR") }, components: [{ type: "body", parameters }] } }
     });
     const messageId = result.messages?.[0]?.id;
@@ -345,7 +345,7 @@ export function createHodleBillingHandler({ store, settings = {}, env = process.
 export async function verifyHodlePaymentEvent({ rawBody, signature, timestamp, secret, settings = {}, store, fetchImpl = fetch } = {}) {
   if (!store || !secret) throw Object.assign(new Error("Webhook Hodle não configurado."), { statusCode: 503 });
   const stamp = String(timestamp || ""), age = Math.abs(Math.floor(Date.now() / 1000) - Number(stamp));
-  if (!/^\\d{10,13}$/.test(stamp) || !Number.isFinite(age) || age > 300) {
+  if (!/^\d{10,13}$/.test(stamp) || !Number.isFinite(age) || age > 300) {
     throw Object.assign(new Error("Timestamp do webhook Hodle inválido ou expirado."), { statusCode: 401 });
   }
   const expected = createHmac("sha256", secret).update(stamp + "." + String(rawBody || "")).digest();
