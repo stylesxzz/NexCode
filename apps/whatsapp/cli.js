@@ -25,10 +25,8 @@ const AGENT_HOST = "127.0.0.1";
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_MEDIA_BYTES = 24 * 1024 * 1024;
 const MAX_HISTORY = 12;
-const BRIDGE_PORT = Number(process.env.NEXCODE_BRIDGE_PORT || 4174);
+const BRIDGE_PORT = Number(process.env.NEXCODE_BRIDGE_PORT || 0);
 const bridgeToken = randomBytes(32).toString("hex");
-process.env.NEXCODE_WHATSAPP_BRIDGE_URL = "http://127.0.0.1:" + BRIDGE_PORT;
-process.env.NEXCODE_WHATSAPP_BRIDGE_TOKEN = bridgeToken;
 
 await mkdir(AUTH_DIR, { recursive: true, mode: 0o700 });
 await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -43,6 +41,7 @@ const saveJson = (path, value) =>
 let history = await readJson(HISTORY_FILE, {});
 let agentProcess;
 let bridgeServer;
+let sock;
 let agentBaseUrl;
 let agentToken;
 let ownerAllowed = false;
@@ -278,8 +277,6 @@ async function shutdown(reason = "Encerrando.") {
 process.on("SIGINT", () => shutdown("Interrompido pelo usuário."));
 process.on("SIGTERM", () => shutdown("Serviço encerrado."));
 
-await startAgent();
-const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
 const bridgeResponse=(res,status,data)=>{res.writeHead(status,{"content-type":"application/json; charset=utf-8","cache-control":"no-store"});res.end(JSON.stringify(data))};
 bridgeServer=createServer(async(req,res)=>{
   if(req.method!=="POST")return bridgeResponse(res,405,{error:"Método não permitido."});
@@ -311,8 +308,12 @@ bridgeServer=createServer(async(req,res)=>{
   }catch(error){return bridgeResponse(res,502,{error:error.message||"Falha no serviço local."})}
 });
 bridgeServer.on("error",error=>log("Bridge local indisponível; notificações Auto Mode poderão tentar novamente: "+error.message));
-bridgeServer.listen(BRIDGE_PORT,"127.0.0.1",()=>log("Bridge local de notificações ativa em 127.0.0.1:"+BRIDGE_PORT+"."));
-const sock = makeWASocket({
+await new Promise((resolve,reject)=>{bridgeServer.once("error",reject);bridgeServer.listen(BRIDGE_PORT,"127.0.0.1",()=>{const address=bridgeServer.address();process.env.NEXCODE_WHATSAPP_BRIDGE_URL="http://127.0.0.1:"+address.port;process.env.NEXCODE_WHATSAPP_BRIDGE_TOKEN=bridgeToken;log("Bridge local de notificações ativa em 127.0.0.1:"+address.port+".");resolve()})});
+
+await startAgent();
+const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+
+sock = makeWASocket({
   auth: state,
   browser: Browsers.ubuntu("NexCode WhatsApp"),
   printQRInTerminal: false,
