@@ -66,7 +66,7 @@ cfg.mcp??=[];cfg.models??=[];cfg.integrations??=[];
 let mem=await read(mf,{nodes:[],edges:[]}),token=randomBytes(32).toString("hex"),code=String(Math.floor(100000+Math.random()*900000)),paired=false;
 const mcpLive=new Map(),oauthPending=new Map(),mcpToolMap=new Map(),localRuntimes=new Map();
 const knowledgeUploads=new Map(),knowledgeJobs=new Map();
-const save=()=>writeFile(cf,JSON.stringify(transformSecrets(cfg,"encrypt"),null,2),{mode:0o600}),saveMem=()=>writeFile(mf,JSON.stringify(mem,null,2),{mode:0o600});
+const save=async()=>{await writeFile(cf,JSON.stringify(transformSecrets(cfg,"encrypt"),null,2),{mode:0o600});await chmod(cf,0o600)},saveMem=async()=>{await writeFile(mf,JSON.stringify(mem,null,2),{mode:0o600});await chmod(mf,0o600)};
 if(needsSecretMigration)await save();
 const inside=(base,p)=>{const r=relative(base,p);return r===""||(!r.startsWith("..")&&!isAbsolute(r))};
 const eq=(a,b)=>{const x=Buffer.from(a||""),y=Buffer.from(b||"");return x.length===y.length&&timingSafeEqual(x,y)};
