@@ -389,7 +389,7 @@ A política definida para o projeto é **aprovação de ações sensíveis**. Pu
 
 A integração Meshy está sendo preparada para gerar modelos 3D a partir de texto e acompanhar o processamento. A execução real depende de conta, chave, créditos e limites do provedor.
 
-Documentação complementar: [arquitetura Auto Mode](docs/architecture/AUTO_MODE.md), [integrações comerciais](docs/integrations/AUTO_MODE_CONNECTORS.md) e [operação de entrega](docs/operations/BUSINESS_FULFILLMENT.md). Esses documentos estão na branch de desenvolvimento até serem integrados à `main`.
+Documentação complementar: [arquitetura Auto Mode](https://github.com/stylesxzz/NexCode/blob/feat/auto-business-fulfillment/docs/architecture/AUTO_MODE.md), [integrações comerciais](https://github.com/stylesxzz/NexCode/blob/feat/auto-business-fulfillment/docs/integrations/AUTO_MODE_CONNECTORS.md) e [operação de entrega](https://github.com/stylesxzz/NexCode/blob/feat/auto-business-fulfillment/docs/operations/BUSINESS_FULFILLMENT.md). Esses documentos estão na branch de desenvolvimento até serem integrados à `main`.
 
 ---
 
