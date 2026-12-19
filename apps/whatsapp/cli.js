@@ -501,7 +501,6 @@ async function handleAdminCommand(sock, jid, text) {
 
 
 async function runRenewalReminders(sock) {
-  if(!ownerAllowed){log("Cobranças pausadas: WhatsApp do proprietário ainda não foi validado.");return}
   const now=new Date(),today=new Date(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()));
   const integrationSettings=await agentApi("/api/integrations"),hodle=integrationSettings.hodle||{};
   if(!hodle.kycApproved||!hodle.thirdPartyDepositsEnabled){log("Cobranças pausadas: confirme KYC aprovado e Pix de terceiros habilitado pela Hodle no painel.");return}
@@ -528,11 +527,11 @@ async function runRenewalReminders(sock) {
     let emailSettings=null;
     try{
       if(channel==="email"){emailSettings=await agentApi("/api/renewal/email-config");if(!emailSettings.host||!emailSettings.user||!emailSettings.pass)throw new Error("SMTP não configurado.");}
-      if(channel==="whatsapp"&&!sock.user?.id)throw new Error("WhatsApp ainda não está conectado.");
+      if(channel==="whatsapp"&&(!ownerAllowed||!sock.user?.id))throw new Error("WhatsApp do proprietário ainda não está conectado e validado.");
       let payment=client.pendingReminder?.dueDate===client.dueDate?client.pendingReminder.payment:null;
       if(!payment){payment=await agentApi("/api/payments/hodle/deposit","POST",{amountBrl:100,description:"Plano mensal de suporte e manutenção — "+client.name});client.pendingReminder={dueDate:client.dueDate,payment};await agentApi("/api/clients","POST",{...client});}
       const dueLabel=new Date(client.dueDate+"T00:00:00Z").toLocaleDateString("pt-BR",{timeZone:"UTC"});
-      const message="Olá, "+client.name+"! Este é um lembrete da renovação do seu plano mensal de suporte e manutenção 24 horas NexCode.\nValor: R$ 100,00\nVencimento: "+dueLabel+"\n\nUse o QR Code ou o Pix copia e cola abaixo para renovar. Se já pagou, desconsidere.";
+      const message="Olá, "+client.name+"! Este é um lembrete da renovação do seu plano mensal de suporte e manutenção 24 horas NexCode.\nValor: R$ 100,00\nVencimento: "+dueLabel+"\n\nUse o QR Code ou o Pix copia e cola abaixo para renovar. Se já pagou, desconsidere."+(channel==="whatsapp"?"\nResponda SAIR para cancelar lembretes pelo WhatsApp.":"");
       if(channel==="whatsapp"){
         const jid=client.phone+"@s.whatsapp.net",qr=await QRCode.toBuffer(payment.qrCode,{type:"png",width:420,margin:2});
         await sock.sendMessage(jid,{image:qr,caption:message+(payment.paymentUrl?"\nLink seguro: "+payment.paymentUrl:"")});
