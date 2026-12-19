@@ -633,9 +633,10 @@ export function createAutoModeStore({
       db.prepare("UPDATE approvals SET status=?, decided_at=?, decision_note=? WHERE id=?")
         .run(decision, isoNow(), String(note).slice(0, 1000), id);
       audit(actor, "approval." + decision, "approval", id, { note });
-      let outreachJob = null;
-      if (outreachDetails) outreachJob = enqueueJob({ kind: "outreach.send", payload: { approvalId: id, ...outreachDetails }, runAt: isoNow(), idempotencyKey: "outreach-approval:" + id, maxAttempts: 3 });
-      return { ...publicRow(db.prepare("SELECT * FROM approvals WHERE id=?").get(id)), queuedJobId: outreachJob?.id || null };
+      let queuedJob = null;
+      if (outreachDetails) queuedJob = enqueueJob({ kind: "outreach.send", payload: { approvalId: id, ...outreachDetails }, runAt: isoNow(), idempotencyKey: "outreach-approval:" + id, maxAttempts: 3 });
+      if (fulfillmentDetails) queuedJob = enqueueJob({ kind: item.action, payload: { approvalId: id, ...fulfillmentDetails }, runAt: isoNow(), idempotencyKey: "approval:" + id, maxAttempts: item.action === "email.mailbox.create" ? 1 : 3 });
+      return { ...publicRow(db.prepare("SELECT * FROM approvals WHERE id=?").get(id)), queuedJobId: queuedJob?.id || null };
     },
     listApprovals({ status = "pending", limit = 100 } = {}) {
       const safeLimit = Math.max(1, Math.min(300, Number(limit) || 100));
