@@ -399,7 +399,7 @@ export function createAutoModeStore({
       return publicRow(db.prepare("SELECT * FROM clients WHERE id=?").get(id));
     },
     withdrawBillingConsent(phone, actor = "whatsapp-client") {
-      const normalized = String(phone || "").replace(/\\D/g, "");
+      const normalized = String(phone || "").replace(/\D/g, "");
       if (!normalized) throw new Error("Telefone inválido para cancelar lembretes.");
       const result = db.prepare("UPDATE clients SET billing_consent=0, billing_channels_json='[]', updated_at=? WHERE phone=?").run(isoNow(), normalized);
       if (result.changes) audit(actor, "client.billing_consent_withdrawn", "client", normalized, { updated: result.changes });
