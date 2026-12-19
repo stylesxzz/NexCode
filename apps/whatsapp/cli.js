@@ -387,6 +387,14 @@ async function handleAdminCommand(sock, jid, text) {
     const verb = approvalParts[0];
     const approvalId = approvalParts[1];
     const note = approvalParts.slice(2).join(" ");
+    if (verb === "/approve") {
+      const pending = await agentApi("/api/auto/approvals");
+      const item = (pending.items || []).find(entry => entry.id === approvalId);
+      if (item?.action === "outreach.send") {
+        await sendText(sock, jid, "Para aprovar primeiro contato comercial, abra o painel e revise o destinatário, canal e mensagem completos. A aprovação desse tipo de envio pelo WhatsApp foi bloqueada.");
+        return true;
+      }
+    }
     const result = await agentApi("/api/auto/approvals/" + encodeURIComponent(approvalId) + "/decision", "POST", {
       decision: verb === "/approve" ? "approved" : "rejected",
       note
