@@ -439,6 +439,7 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
   if(u.pathname==="/api/auto/leads"&&req.method==="POST"){const b=await body(req);return send(res,201,{lead:autoMode.createLead(b,"local-owner")})}
   if(u.pathname==="/api/auto/clients"&&req.method==="GET")return send(res,200,{items:autoMode.listClients({limit:u.searchParams.get("limit")})})
   if(u.pathname==="/api/auto/clients"&&req.method==="POST"){const b=await body(req);return send(res,201,{client:autoMode.createClient(b,"local-owner")})}
+  if(u.pathname==="/api/auto/consent/withdraw"&&req.method==="POST"){const b=await body(req);return send(res,200,autoMode.withdrawBillingConsent(b.phone,"whatsapp-client"))}
   if(u.pathname==="/api/auto/contracts"&&req.method==="GET")return send(res,200,{items:autoMode.listContracts({limit:u.searchParams.get("limit")})})
   if(u.pathname==="/api/auto/contracts"&&req.method==="POST"){const b=await body(req);return send(res,201,{contract:autoMode.createContract(b,"local-owner")})}
   if(u.pathname==="/api/auto/invoices"&&req.method==="GET")return send(res,200,{items:autoMode.listInvoices({limit:u.searchParams.get("limit")})})
