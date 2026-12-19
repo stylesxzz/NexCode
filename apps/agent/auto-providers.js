@@ -250,6 +250,9 @@ export function createHodleBillingHandler({ store, settings = {}, env = process.
     if (invoice.provider_reference && invoice.pix_payload) {
       return { id: invoice.provider_reference, invoiceUrl: invoice.payment_url || null, payload: invoice.pix_payload };
     }
+    if (settings.kycApproved !== true) {
+      throw new Error("Confirme no painel somente depois que a conta Hodle estiver aprovada no KYC.");
+    }
     if (settings.thirdPartyDepositsEnabled !== true) {
       throw new Error("A Hodle precisa habilitar depósitos Pix de terceiros na conta antes de cobrar clientes. Confirme essa liberação com o suporte e marque a opção no painel.");
     }
