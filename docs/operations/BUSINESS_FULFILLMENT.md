@@ -1,5 +1,7 @@
 # NexCode — entrega comercial e integrações
 
+Status: branch `feat/auto-business-fulfillment`, PR #25.
+
 Este documento descreve os adaptadores implementados nesta branch e os requisitos externos que o proprietário precisa fornecer. Código integrado não significa que uma conta de provedor já esteja contratada, autorizada ou autenticada.
 
 ## Fluxo comercial
@@ -72,3 +74,15 @@ Crie uma integração em APIs e serviços. O campo Provedor precisa usar um dos 
 - Revise a fila de aprovações e a auditoria diariamente.
 - Não habilite o modo produção da Hodle sem confirmação de KYC, permissões e webhook com segredo forte.
 - Não publique credenciais em issues, commits, logs ou capturas de tela.
+
+## Pacotes e instalação
+
+Os adaptadores de site, DNS e Meshy usam APIs HTTP com `fetch` e módulos nativos do Node.js. Não foi adicionada dependência npm para Vercel, Cloudflare, cPanel, Resend ou Meshy; por isso `pnpm-lock.yaml` permanece inalterado.
+
+- Raiz do monorepo: `pnpm install --frozen-lockfile`.
+- WhatsApp Edition: `npm install --prefix apps/whatsapp` (pacote mantido fora do workspace pnpm).
+- Web: `pnpm start:web`.
+- WhatsApp + QR: `pnpm start:whatsapp`.
+- Validação dos conectores: `pnpm check:fulfillment`.
+
+Requisitos documentados: Node.js 26.4+, pnpm 10.20.0 e, para a CLI/TUI, Bun 1.3.14+. Não instale pacotes globalmente para executar os adaptadores.
