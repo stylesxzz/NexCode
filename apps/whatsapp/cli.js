@@ -332,16 +332,18 @@ async function handleAdminCommand(sock, jid, text) {
     await sendText(sock, jid, "NexCode ativa.\nWorkspace: " + status.workspace + "\nModelo: " + (status.model || "não configurado") + "\nWhatsApp: conectado.");
     return true;
   }
-  if (/^\\/auto(?:\\s|$)/i.test(command)) {
+  if (command === "/auto" || command.startsWith("/auto ")) {
     const result = await agentApi("/api/auto/commands", "POST", { command });
     await sendText(sock, jid, result.reply || "Comando Auto Mode processado.");
     return true;
   }
-  const approvalMatch = command.match(/^\\/(approve|reject)\\s+([A-Za-z0-9-]+)(?:\\s+([\\s\\S]+))?$/i);
-  if (approvalMatch) {
-    const [, verb, approvalId, note = ""] = approvalMatch;
+  const approvalParts = command.split(/\\s+/);
+  if (["/approve", "/reject"].includes(approvalParts[0]) && approvalParts[1]) {
+    const verb = approvalParts[0];
+    const approvalId = approvalParts[1];
+    const note = approvalParts.slice(2).join(" ");
     const result = await agentApi("/api/auto/approvals/" + encodeURIComponent(approvalId) + "/decision", "POST", {
-      decision: verb.toLowerCase() === "approve" ? "approved" : "rejected",
+      decision: verb === "/approve" ? "approved" : "rejected",
       note
     });
     await sendText(sock, jid, "Aprovação " + approvalId + ": " + result.approval.status + ".");
