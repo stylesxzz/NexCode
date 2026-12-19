@@ -183,6 +183,7 @@ export function createAutoModeStore({
     if (!existing.has(column)) db.exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + declaration);
   };
   ensureColumn("clients", "asaas_customer_id", "TEXT");
+  ensureColumn("leads", "contact_permission_evidence", "TEXT");
   ensureColumn("invoices", "payment_url", "TEXT");
   ensureColumn("invoices", "pix_payload", "TEXT");
   ensureColumn("invoices", "pix_encoded_image", "TEXT");
@@ -356,7 +357,11 @@ export function createAutoModeStore({
       const name = String(input.companyName || "").trim();
       const sourceUrl = String(input.sourceUrl || "").trim();
       const reason = String(input.opportunityReason || "").trim();
+      const permission = String(input.contactPermission || "unknown");
+      const permissionEvidence = String(input.contactPermissionEvidence || "").trim().slice(0, 1000);
       if (!name || !sourceUrl || !reason) throw new Error("Informe companyName, sourceUrl e opportunityReason.");
+      if (!["unknown", "consented", "documented_legitimate_interest"].includes(permission)) throw new Error("Permissão de contato inválida.");
+      if (permission !== "unknown" && !permissionEvidence) throw new Error("Registre a evidência da permissão antes de autorizar contato.");
       const parsed = new URL(sourceUrl);
       if (parsed.protocol !== "https:" || parsed.username || parsed.password) throw new Error("sourceUrl precisa ser HTTPS público.");
       const website = String(input.website || "").trim();
@@ -364,15 +369,41 @@ export function createAutoModeStore({
       const id = randomUUID(), now = isoNow();
       try {
         db.prepare(`INSERT INTO leads(id, company_name, website, source_url, opportunity_reason, contact_name, contact_email,
-          contact_phone, contact_permission, status, notes, created_at, updated_at, dedupe_key)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?)`).run(
+          contact_phone, contact_permission, contact_permission_evidence, status, notes, created_at, updated_at, dedupe_key)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?)`).run(
           id, name.slice(0, 180), website || null, parsed.toString(), reason.slice(0, 1000),
           input.contactName || null, input.contactEmail || null, input.contactPhone || null,
-          input.contactPermission || "unknown", String(input.notes || "").slice(0, 2000), now, now, dedupeKey
+          permission, permissionEvidence || null, String(input.notes || "").slice(0, 2000), now, now, dedupeKey
         );
       } catch (error) { if (String(error.message).includes("UNIQUE")) throw new Error("Lead duplicado: domínio ou identificador já cadastrado."); throw error; }
       audit(actor, "lead.created", "lead", id, { companyName: name });
       return publicRow(db.prepare("SELECT * FROM leads WHERE id=?").get(id));
+    },
+    getLead(id) {
+      return publicRow(db.prepare("SELECT * FROM leads WHERE id=?").get(String(id || "")));
+    },
+    beginOutreach({ leadId, channel, contentHash }) {
+      const lead = db.prepare("SELECT * FROM leads WHERE id=?").get(String(leadId || ""));
+      if (!lead) throw new Error("Lead não encontrado.");
+      if (!["consented", "documented_legitimate_interest"].includes(lead.contact_permission) || !lead.contact_permission_evidence || lead.opt_out_at) {
+        throw new Error("Contato bloqueado: permissão documentada ausente ou lead opt-out.");
+      }
+      if (!["email", "whatsapp"].includes(channel)) throw new Error("Canal de contato inválido.");
+      const id = randomUUID(), now = isoNow();
+      db.prepare("INSERT INTO outreach_events(id, lead_id, channel, content_hash, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?) ON CONFLICT(lead_id,channel,content_hash) DO NOTHING")
+        .run(id, lead.id, channel, String(contentHash || ""), now);
+      const event = db.prepare("SELECT * FROM outreach_events WHERE lead_id=? AND channel=? AND content_hash=?").get(lead.id, channel, String(contentHash || ""));
+      if (event.status === "sent") return { duplicate: true, event: publicRow(event) };
+      db.prepare("UPDATE outreach_events SET status='pending' WHERE id=? AND status<>'sent'").run(event.id);
+      return { duplicate: false, event: publicRow(event), lead: publicRow(lead) };
+    },
+    finishOutreach({ leadId, channel, contentHash, providerMessageId, error } = {}) {
+      const status = error ? "failed" : "sent";
+      db.prepare("UPDATE outreach_events SET status=?, sent_at=?, provider_message_id=? WHERE lead_id=? AND channel=? AND content_hash=?")
+        .run(status, error ? null : isoNow(), providerMessageId ? String(providerMessageId).slice(0, 240) : null, String(leadId || ""), String(channel || ""), String(contentHash || ""));
+      if (!error) db.prepare("UPDATE leads SET status='contacted', updated_at=? WHERE id=? AND status NOT IN ('opted_out','won','lost')").run(isoNow(), String(leadId || ""));
+      audit("worker", error ? "lead.outreach_failed" : "lead.outreach_sent", "lead", leadId, { channel, contentHash, error: error || null });
+      return true;
     },
     listLeads({ limit = 50, status } = {}) {
       const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
