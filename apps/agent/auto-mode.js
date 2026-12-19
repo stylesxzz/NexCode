@@ -438,8 +438,8 @@ export function createAutoModeStore({
     claimBillingDelivery(invoiceId, channel) {
       const now = Date.now(), nowIso = isoNow();
       const existing = db.prepare("SELECT * FROM billing_deliveries WHERE invoice_id=? AND channel=?").get(invoiceId, channel);
-      if (existing?.status === "sent") return false;
-      if (existing?.status === "sending" && now - new Date(existing.updated_at).getTime() < 2 * 60 * 1000) return false;
+      if (existing?.status === "sent") return { claimed: false, sent: true };
+      if (existing?.status === "sending" && now - new Date(existing.updated_at).getTime() < 2 * 60 * 1000) return { claimed: false, sent: false };
       if (existing) {
         db.prepare("UPDATE billing_deliveries SET status='sending', attempts=attempts+1, updated_at=? WHERE id=?")
           .run(nowIso, existing.id);
@@ -447,7 +447,10 @@ export function createAutoModeStore({
         db.prepare(`INSERT OR IGNORE INTO billing_deliveries(id, invoice_id, channel, status, attempts, updated_at)
           VALUES (?, ?, ?, 'sending', 1, ?)`).run(randomUUID(), invoiceId, channel, nowIso);
       }
-      return true;
+      return { claimed: true, sent: false };
+    },
+    isBillingDeliverySent(invoiceId, channel) {
+      return Boolean(db.prepare("SELECT 1 AS sent FROM billing_deliveries WHERE invoice_id=? AND channel=? AND status='sent'").get(invoiceId, channel));
     },
     finishBillingDelivery(invoiceId, channel, { providerMessageId, error } = {}) {
       const status = error ? "retry" : "sent";
