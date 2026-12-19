@@ -270,10 +270,10 @@ describe("approval-gated outreach", () => {
     const lead = { id: "lead-blocked", contact_permission: "unknown", contact_permission_evidence: null, opt_out_at: null };
     const store = { getLead: () => lead, beginOutreach: () => { throw new Error("must not be called"); } };
     const handler = createOutreachHandler({ store, env: {} });
-    await expect(handler({ leadId: lead.id, channel: "email", message: "Olá" })).rejects.toThrow("permissão documentada");
+    await expect(handler({ leadId: lead.id, channel: "email", message: "Olá" })).resolves.toMatchObject({ skipped: "permission_missing" });
     lead.contact_permission = "consented";
     lead.contact_permission_evidence = "Consentimento registrado";
     lead.opt_out_at = "2026-12-19T00:00:00.000Z";
-    await expect(handler({ leadId: lead.id, channel: "email", message: "Olá" })).rejects.toThrow("permissão documentada");
+    await expect(handler({ leadId: lead.id, channel: "email", message: "Olá" })).resolves.toMatchObject({ skipped: "opted_out" });
   });
 });
