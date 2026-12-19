@@ -80,7 +80,7 @@ async function startAgent() {
       else if (!stopping) shutdown("O agente local foi encerrado.");
     });
     setTimeout(() => {
-      if (!resolved) reject(new Error("Tempo esgotado aguardando o agente local. Verifique a porta " + port + "."));
+      if (!resolved) reject(new Error("Tempo esgotado aguardando o agente local. Verifique a porta " + expectedPort + "."));
     }, 30000).unref();
   });
   const info = await ready;
