@@ -37,20 +37,36 @@ function decryptSecret(value){
  decipher.setAuthTag(Buffer.from(value.tag,"base64"));
  return Buffer.concat([decipher.update(Buffer.from(value.data,"base64")),decipher.final()]).toString("utf8");
 }
-const cfg=await read(cf,{baseUrl:"https://api.openai.com/v1",model:"",apiKey:"",autonomy:false,mcp:[],models:[]});
-cfg.mcp??=[];cfg.models??=[];cfg.integrations??=[];
-for(const item of cfg.integrations){
- if(item.secret&&typeof item.secret==="object")item.secret=decryptSecret(item.secret);
+const SECRET_FIELDS=new Set(["secret","apiKey","api_key","accessToken","access_token","refreshToken","refresh_token","clientSecret","client_secret","password","token"]);
+function transformSecrets(value,mode){
+ if(Array.isArray(value))return value.map(item=>transformSecrets(item,mode));
+ if(!value||typeof value!=="object")return value;
+ if(value.__nexcodeSecret==="aes-256-gcm")return mode==="decrypt"?decryptSecret(value):value;
+ const out={};
+ for(const [key,item] of Object.entries(value)){
+  if(SECRET_FIELDS.has(key)&&item){
+   if(mode==="encrypt"&&typeof item==="string")out[key]=encryptSecret(item);
+   else if(mode==="decrypt"&&typeof item==="object")out[key]=decryptSecret(item);
+   else out[key]=item;
+  }else out[key]=transformSecrets(item,mode);
+ }
+ return out;
 }
-const needsSecretMigration=cfg.integrations.some(item=>typeof item.secret==="string"&&item.secret.length>0);
+function hasPlainSecrets(value){
+ if(Array.isArray(value))return value.some(hasPlainSecrets);
+ if(!value||typeof value!=="object")return false;
+ if(value.__nexcodeSecret==="aes-256-gcm")return false;
+ return Object.entries(value).some(([key,item])=>(SECRET_FIELDS.has(key)&&typeof item==="string"&&item.length>0)||hasPlainSecrets(item));
+}
+const storedCfg=await read(cf,{baseUrl:"https://api.openai.com/v1",model:"",apiKey:"",autonomy:false,mcp:[],models:[]});
+const needsSecretMigration=hasPlainSecrets(storedCfg);
+const cfg=transformSecrets(storedCfg,"decrypt");
+cfg.mcp??=[];cfg.models??=[];cfg.integrations??=[];
 
 let mem=await read(mf,{nodes:[],edges:[]}),token=randomBytes(32).toString("hex"),code=String(Math.floor(100000+Math.random()*900000)),paired=false;
 const mcpLive=new Map(),oauthPending=new Map(),mcpToolMap=new Map(),localRuntimes=new Map();
 const knowledgeUploads=new Map(),knowledgeJobs=new Map();
-const save=()=>{
- const persisted={...cfg,integrations:cfg.integrations.map(item=>({...item,secret:item.secret?encryptSecret(item.secret):""}))};
- return writeFile(cf,JSON.stringify(persisted,null,2),{mode:0o600});
-},saveMem=()=>writeFile(mf,JSON.stringify(mem,null,2),{mode:0o600});
+const save=()=>writeFile(cf,JSON.stringify(transformSecrets(cfg,"encrypt"),null,2),{mode:0o600}),saveMem=()=>writeFile(mf,JSON.stringify(mem,null,2),{mode:0o600});
 if(needsSecretMigration)await save();
 const inside=(base,p)=>{const r=relative(base,p);return r===""||(!r.startsWith("..")&&!isAbsolute(r))};
 const eq=(a,b)=>{const x=Buffer.from(a||""),y=Buffer.from(b||"");return x.length===y.length&&timingSafeEqual(x,y)};
