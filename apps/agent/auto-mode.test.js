@@ -91,7 +91,7 @@ describe("persistent Auto Mode", () => {
   it("formats owner commands and reports missing sales adapters honestly", async () => {
     const store = makeStore();
     expect(await handleAutoCommand(store, "/auto")).toContain("DESLIGADA");
-    expect(await handleAutoCommand(store, "/auto on")).toContain("conectores");
+    expect(await handleAutoCommand(store, "/auto on")).toContain("envio comercial autorizado");
     expect(store.getStatus().enabled).toBe(true);
     expect(await handleAutoCommand(store, "/auto off")).toContain("desligado");
   });
