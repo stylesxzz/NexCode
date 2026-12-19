@@ -30,6 +30,7 @@ function transformSecrets(value,mode){if(Array.isArray(value))return value.map(i
 function hasPlainSecrets(value){if(Array.isArray(value))return value.some(hasPlainSecrets);if(!value||typeof value!=="object"||value.__nexcodeSecret==="aes-256-gcm")return false;return Object.entries(value).some(([key,item])=>(SECRET_FIELDS.has(key)&&typeof item==="string"&&item.length>0)||hasPlainSecrets(item))}
 const storedCfg=await read(cf,{baseUrl:"https://api.openai.com/v1",model:"",apiKey:"",autonomy:false,mcp:[],models:[]}),needsSecretMigration=hasPlainSecrets(storedCfg);
 const cfg=transformSecrets(storedCfg,"decrypt");
+cfg.serviceIntegrations??=[];cfg.hodle??={};
 const autoDbPath=process.env.NEXCODE_AUTO_MODE_DB||join(HOME,"auto-mode.sqlite");
 const autoMode=createAutoModeStore({dbPath:autoDbPath,intervalMs:Number(process.env.NEXCODE_AUTO_MODE_INTERVAL_MS)||5000});
 await chmod(autoDbPath,0o600);
@@ -48,6 +49,9 @@ function refreshAutoHandlers(){
  else autoMode.removeHandler("billing.reminder");
 }
 refreshAutoHandlers();
+if(cfg.hodle?.apiKey||process.env.HODLE_API_KEY)autoMode.addHandler("billing.hodle_webhook",async ({event})=>reconcileHodlePaymentEvent({event,settings:{...(cfg.hodle||{}),apiKey:cfg.hodle?.apiKey||process.env.HODLE_API_KEY,publicUrl:cfg.publicUrl||""},store:autoMode}));
+else autoMode.removeHandler("billing.hodle_webhook");
+autoMode.start();
 
 cfg.mcp??=[];cfg.models??=[];cfg.roleModels??={};cfg.serviceIntegrations??=[];cfg.publicUrl??=process.env.NEXCODE_PUBLIC_URL||"";cfg.ownerPhone??="";cfg.setupComplete??=!!cfg.dashboardPasswordHash;delete cfg.audioModel;delete cfg.audioAccessStatus;const HOST=process.env.NEXCODE_HOST||(cfg.publicUrl?"0.0.0.0":"127.0.0.1");
 const roleProfiles=[{id:"role-kimi-k31-pro",name:"Kimi K3.1 Pro — Cérebro",baseUrl:"https://integrate.api.nvidia.com/v1",model:"moonshotai/kimi-k3.1-pro",kind:"remote",role:"brain"},{id:"role-glm-53-flash",name:"GLM 5.3 Flash — Executor de desenvolvimento",baseUrl:"https://integrate.api.nvidia.com/v1",model:"z-ai/glm-5.3-flash",kind:"remote",role:"development"},{id:"role-nemotron-3-ultra",name:"Nemotron 3 Ultra 550B — Arquiteto e revisor",baseUrl:"https://integrate.api.nvidia.com/v1",model:"nvidia/nemotron-3-ultra-550b-a55b",kind:"remote",role:"development-review"},{id:"role-nemotron-35-super",name:"Nemotron 3.5 Super VL 120B — Engenharia e qualidade",baseUrl:"https://integrate.api.nvidia.com/v1",model:"nvidia/nemotron-3.5-super-vl-120b-a12b",kind:"remote",role:"development-review"}];
