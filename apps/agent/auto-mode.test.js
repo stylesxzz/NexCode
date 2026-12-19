@@ -109,4 +109,15 @@ describe("persistent Auto Mode", () => {
     expect(store.listJobs()[0].status).toBe("succeeded");
     expect(store.listJobs()[0].id).toBe(job.id);
   });
+
+  it("blocks unavailable adapters and requeues only after an adapter is registered", async () => {
+    const store = makeStore();
+    const job = store.enqueueJob({ kind: "billing.reminder", payload: { invoiceId: "invoice-test" }, runAt: new Date(Date.now() - 1000).toISOString() });
+    await store.runOnce();
+    expect(store.listJobs()[0].status).toBe("blocked");
+    store.addHandler("billing.reminder", async payload => expect(payload.invoiceId).toBe("invoice-test"));
+    await store.runOnce();
+    expect(store.listJobs()[0].status).toBe("succeeded");
+    expect(store.listJobs()[0].id).toBe(job.id);
+  });
 });
