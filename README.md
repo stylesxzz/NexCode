@@ -369,7 +369,7 @@ O Auto Mode possui controle independente da conversa normal:
 
 ### Hodle como provedor prioritário
 
-O Auto Mode usa Hodle como provedor principal de Pix→cripto. O worker de cobrança só é registrado depois que o proprietário confirma no painel KYC aprovado e habilitação de Pix de terceiros pela Hodle. A confirmação é necessária porque, por padrão, a cobrança pode aceitar Pix apenas do CPF/CNPJ titular da conta. Para notificações do CRM Auto Mode, esta etapa aceita Resend e WhatsApp Cloud; o módulo legado WhatsApp Edition mantém seu próprio fluxo Baileys + SMTP para clientes cadastrados nele.
+O Auto Mode usa Hodle como provedor principal de Pix→cripto. O worker de cobrança só é registrado depois que o proprietário confirma no painel KYC aprovado e habilitação de Pix de terceiros pela Hodle. A confirmação é necessária porque, por padrão, a cobrança pode aceitar Pix apenas do CPF/CNPJ titular da conta. Para notificações do CRM Auto Mode, a edição WhatsApp integrada reutiliza o Baileys pessoal e a conta SMTP por uma bridge local autenticada em loopback; Resend e WhatsApp Cloud permanecem como alternativas quando configurados.
 
 Os webhooks Hodle são verificados com HMAC-SHA256, deduplicados por evento e reconciliados em segundo plano. O NexCode só marca a fatura paga após consultar a API Hodle e confirmar o status final. Veja [docs/integrations/HODLE.md](docs/integrations/HODLE.md) e a [documentação oficial de depósitos](https://docs.hodle.com.br/docs/deposit-asset) e [webhooks](https://docs.hodle.com.br/docs/webhooks).
 
