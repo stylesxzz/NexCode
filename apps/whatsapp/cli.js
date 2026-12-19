@@ -293,7 +293,7 @@ sock.ev.on("connection.update", update => {
   if (connection === "open") {
     const phone=String(sock.user?.id||"").split("@")[0].split(":")[0].replace(/\\D/g,"");
     log("WhatsApp conectado. Validando o número do proprietário…");
-    void agentApi("/api/whatsapp/state","POST",{status:"connected",phone}).then(result=>{ownerAllowed=result.ownerMatches===true;if(ownerAllowed)log("Número do proprietário confirmado. Modo privado ativo; clientes não têm acesso ao agente.");else log("ATENÇÃO: o número conectado não corresponde ao número do proprietário configurado; as mensagens do agente serão bloqueadas.");}).catch(error=>{ownerAllowed=false;log("Falha ao validar o número proprietário: "+error.message)});
+    void agentApi("/api/whatsapp/state","POST",{status:"connected",phone}).then(result=>{ownerAllowed=result.ownerMatches===true;if(ownerAllowed)log("Número do proprietário confirmado. Modo privado ativo; clientes não têm acesso ao agente.");setTimeout(()=>runRenewalReminders(sock).catch(error=>log("Scheduler: "+error.message)),5000).unref();else log("ATENÇÃO: o número conectado não corresponde ao número do proprietário configurado; as mensagens do agente serão bloqueadas.");}).catch(error=>{ownerAllowed=false;log("Falha ao validar o número proprietário: "+error.message)});
   }
   if (connection === "close" && !stopping) {
     ownerAllowed=false;
@@ -457,6 +457,7 @@ async function handleAdminCommand(sock, jid, text) {
 
 
 async function runRenewalReminders(sock) {
+  if(!ownerAllowed){log("Cobranças pausadas: WhatsApp do proprietário ainda não foi validado.");return}
   const now=new Date(),today=new Date(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()));
   const integrationSettings=await agentApi("/api/integrations"),hodle=integrationSettings.hodle||{};
   if(!hodle.kycApproved||!hodle.thirdPartyDepositsEnabled){log("Cobranças pausadas: confirme KYC aprovado e Pix de terceiros habilitado pela Hodle no painel.");return}
@@ -511,10 +512,9 @@ setTimeout(()=>runRenewalReminders(sock).catch(error=>log("Scheduler: "+error.me
 sock.ev.on("messages.upsert", async ({ messages, type }) => {
   if (type !== "notify") return;
   for (const message of messages) {
-    if (!ownerAllowed || !message.message) continue;
-    if (!senderAllowed(message, sock.user?.id)) continue;
-    const jid = message.key.remoteJid;
-    const sender = jid.split("@")[0];
+    if (!message.message) continue;
+    const jid = message.key?.remoteJid || "";
+    if (!jid.endsWith("@s.whatsapp.net")) continue;
     const content = unwrapMessage(message);
     const textMessage = content.conversation
       || content.extendedTextMessage?.text
@@ -522,6 +522,22 @@ sock.ev.on("messages.upsert", async ({ messages, type }) => {
       || content.videoMessage?.caption
       || content.documentMessage?.caption
       || "";
+    const fromOwner = senderAllowed(message, sock.user?.id);
+    if (!fromOwner) {
+      if (ownerAllowed && /^(sair|parar|cancelar|stop|unsubscribe)$/i.test(String(textMessage).trim())) {
+        const phone = jid.split("@")[0].split(":")[0].replace(/\\D/g, "");
+        try {
+          const result = await agentApi("/api/auto/consent/withdraw", "POST", { phone });
+          await sendText(sock, jid, result.updated ? "Cancelamento confirmado. Você não receberá novos lembretes de cobrança pelo WhatsApp." : "Não há lembretes de cobrança ativos para este número.");
+        } catch (error) {
+          log("Falha ao registrar opt-out de cobrança: " + error.message);
+          await sendText(sock, jid, "Não consegui registrar o cancelamento agora. Tente novamente mais tarde.");
+        }
+      }
+      continue;
+    }
+    if (!ownerAllowed) continue;
+    const sender = jid.split("@")[0];
     if (String(textMessage).trim().startsWith("/")) {
       try {
         if (await handleAdminCommand(sock, jid, textMessage)) continue;
