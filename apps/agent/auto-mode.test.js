@@ -151,7 +151,8 @@ describe("billing consent controls", () => {
     const updated = store.listClients().find(item => item.id === client.id);
     expect(updated.billing_consent).toBe(true);
     expect(updated.billing_channels).toEqual(["email"]);
-    expect(store.getLead(lead.id).contact_permission).toBe("opted_out");
+    expect(store.getLead(lead.id).contact_permission).toBe("consented");
+    expect(store.getLead(lead.id).contact_opt_out_channels).toEqual(["whatsapp"]);
     store.close();
   });
 });
