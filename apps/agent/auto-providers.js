@@ -383,13 +383,15 @@ export function createHodleBillingHandler({ store, settings = {}, env = process.
 
 export function createOutreachHandler({ store, env = process.env, fetchImpl = fetch, settings = {} } = {}) {
   if (!store) throw new Error("O armazenamento do NexCode Auto Mode é obrigatório.");
-  return async ({ approvalId, leadId, channel, subject = "", message = "" } = {}) => {
+  return async ({ approvalId, leadId, channel, recipient, subject = "", message = "" } = {}) => {
     const lead = store.getLead(leadId);
     if (!lead) return { skipped: "lead_not_found" };
     if (lead.contact_permission === "opted_out" || lead.opt_out_at) return { leadId, skipped: "opted_out" };
     if (!["consented", "documented_legitimate_interest"].includes(lead.contact_permission) || !lead.contact_permission_evidence) return { leadId, skipped: "permission_missing" };
     if (channel === "email" && !lead.contact_email) throw new Error("Lead sem e-mail cadastrado.");
     if (channel === "whatsapp" && !lead.contact_phone) throw new Error("Lead sem telefone cadastrado.");
+    const expectedRecipient = channel === "email" ? lead.contact_email : lead.contact_phone;
+    if (!recipient || String(recipient) !== String(expectedRecipient)) return { leadId, skipped: "recipient_changed" };
     if (!["email", "whatsapp"].includes(channel)) throw new Error("Canal de contato inválido.");
     const cleanSubject = safeText(subject).slice(0, 180) || "Contato comercial";
     const cleanMessage = String(message || "").trim().slice(0, 5000);
@@ -399,6 +401,12 @@ export function createOutreachHandler({ store, env = process.env, fetchImpl = fe
     try { begun = store.beginOutreach({ leadId, channel, contentHash }); }
     catch (error) { const latest = store.getLead(leadId); if (!latest || latest.opt_out_at || !["consented", "documented_legitimate_interest"].includes(latest.contact_permission) || !latest.contact_permission_evidence) return { leadId, skipped: "permission_withdrawn" }; throw error; }
     if (begun.duplicate) return { leadId, skipped: "already_sent" };
+    const latestLead = store.getLead(leadId);
+    const latestRecipient = channel === "email" ? latestLead?.contact_email : latestLead?.contact_phone;
+    if (!latestLead || latestLead.opt_out_at || latestLead.contact_permission === "opted_out" || !["consented", "documented_legitimate_interest"].includes(latestLead.contact_permission) || !latestLead.contact_permission_evidence || String(latestRecipient || "") !== String(recipient)) {
+      store.finishOutreach({ leadId, channel, contentHash, error: "Permission or recipient changed before delivery." });
+      return { leadId, skipped: "permission_or_recipient_changed" };
+    }
     try {
       let providerMessageId;
       const idempotencyKey = "nexcode-outreach-" + String(approvalId || leadId) + "-" + channel;
@@ -408,13 +416,13 @@ export function createOutreachHandler({ store, env = process.env, fetchImpl = fe
         if (env.NEXCODE_WHATSAPP_BRIDGE_URL && env.NEXCODE_WHATSAPP_BRIDGE_TOKEN && smtp.host && smtp.user && smtp.pass && smtp.from) {
           const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\/$/, "") + "/send-email", {
             method: "POST", headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": idempotencyKey },
-            body: { email: smtp, to: lead.contact_email, subject: cleanSubject, text }
+            body: { email: smtp, to: recipient, subject: cleanSubject, text }
           });
           providerMessageId = result.id;
         } else if (env.RESEND_API_KEY && env.NEXCODE_EMAIL_FROM) {
           const result = await requestJson(fetchImpl, "https://api.resend.com/emails", {
             method: "POST", headers: { authorization: "Bearer " + env.RESEND_API_KEY, "idempotency-key": idempotencyKey },
-            body: { from: env.NEXCODE_EMAIL_FROM, to: [lead.contact_email], subject: cleanSubject, text }
+            body: { from: env.NEXCODE_EMAIL_FROM, to: [recipient], subject: cleanSubject, text }
           });
           providerMessageId = result.id;
         } else throw new Error("Canal de e-mail não configurado para prospecção.");
@@ -423,7 +431,7 @@ export function createOutreachHandler({ store, env = process.env, fetchImpl = fe
         const text = cleanMessage + "\n\nSe não deseja receber novas mensagens pelo WhatsApp, responda SAIR.";
         const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\/$/, "") + "/send-whatsapp", {
           method: "POST", headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": idempotencyKey },
-          body: { to: lead.contact_phone, text }
+          body: { to: recipient, text }
         });
         providerMessageId = result.id;
       }
