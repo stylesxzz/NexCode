@@ -23,8 +23,9 @@
           <div class="service-actions">
             <button type="button" data-edit-service="${escapeHtml(item.id)}">Editar</button>
             <button type="button" data-toggle-service="${escapeHtml(item.id)}">${item.enabled ? "Desabilitar" : "Habilitar"}</button>
+            <button type="button" data-test-service="${escapeHtml(item.id)}" ${item.enabled ? "" : "disabled"}>Testar</button>
             <button type="button" data-remove-service="${escapeHtml(item.id)}">Remover</button>
-          </div>
+          </div><small id="svc-test-${escapeHtml(item.id)}" class="service-test-status"></small>
         </article>`).join("") : "<p>Nenhuma integração cadastrada.</p>";
     } catch (error) { target.textContent = error.message; }
   }
@@ -48,6 +49,7 @@
     const edit = event.target.closest("[data-edit-service]");
     const toggle = event.target.closest("[data-toggle-service]");
     const remove = event.target.closest("[data-remove-service]");
+    const test = event.target.closest("[data-test-service]");
     if (edit) {
       const item = currentItems.find(x => x.id === edit.dataset.editService); if (!item) return;
       editingId = item.id; $("svc-name").value = item.name || ""; $("svc-type").value = item.type || "api";
@@ -61,6 +63,15 @@
       const item = currentItems.find(x => x.id === toggle.dataset.toggleService); if (!item) return;
       try { await api("/service-integrations", "POST", { ...item, secret: "••••••••", enabled: !item.enabled }); await load(); }
       catch (error) { $("svc-status").textContent = error.message; }
+      return;
+    }
+    if (test) {
+      const status = document.getElementById("svc-test-" + test.dataset.testService);
+      status.textContent = "Testando conexão…";
+      try {
+        const result = await api("/service-integrations/" + encodeURIComponent(test.dataset.testService) + "/test", "POST", {});
+        status.textContent = result.message || "Conexão validada.";
+      } catch (error) { status.textContent = error.message; }
       return;
     }
     if (remove) {
