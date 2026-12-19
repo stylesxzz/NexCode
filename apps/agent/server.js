@@ -1,5 +1,5 @@
 import http from "node:http";
-import { readFile, writeFile, mkdir, readdir, unlink, open as openFile, rename, stat, appendFile } from "node:fs/promises";
+import { readFile, writeFile, mkdir, readdir, unlink, open as openFile, rename, stat, appendFile, chmod } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
 import { randomBytes, createHash, timingSafeEqual, createCipheriv, createDecipheriv } from "node:crypto";
@@ -11,6 +11,7 @@ import { listBookmarks, addBookmark, removeBookmark, refreshBookmark, refreshAll
 
 const ROOT=resolve(fileURLToPath(new URL("../../",import.meta.url))), WEB=join(ROOT,"apps/web"), HOME=join(homedir(),".nexcode"), MODEL_DIR=join(HOME,"models"), PORT=+(process.env.NEXCODE_PORT||4173), WORK=resolve(process.env.NEXCODE_WORKSPACE||process.argv[2]||process.cwd());
 await mkdir(HOME,{recursive:true,mode:0o700});
+await chmod(HOME,0o700);
 await mkdir(MODEL_DIR,{recursive:true,mode:0o700});
 const cf=join(HOME,"config.json"),mf=join(HOME,"memory.json"),sd=join(HOME,"skills");
 await mkdir(sd,{recursive:true,mode:0o700});
@@ -24,6 +25,7 @@ try{secretKey=await readFile(secretKeyPath)}catch(error){
  catch(createError){if(createError.code!=="EEXIST")throw createError;secretKey=await readFile(secretKeyPath)}
 }
 if(secretKey.length!==32)throw Error("A chave local de criptografia do NexCode está inválida. Não será possível abrir segredos com segurança.");
+await chmod(secretKeyPath,0o600);
 function encryptSecret(value){
  const iv=randomBytes(12),cipher=createCipheriv("aes-256-gcm",secretKey,iv);
  const encrypted=Buffer.concat([cipher.update(String(value),"utf8"),cipher.final()]);
