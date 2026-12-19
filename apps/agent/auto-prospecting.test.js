@@ -107,7 +107,7 @@ describe("Google Places lead discovery", () => {
       }
     });
     expect(result.created).toBe(1);
-    expect(requests.some(url => url.includes("pagespeedonline.googleapis.com"))).toBe(true);
+    expect(requests.some(url => url.includes("www.googleapis.com/pagespeedonline"))).toBe(true);
     expect(leads[0].opportunityReason).toMatch(/desempenho móvel 30\/100/);
   });
 });
