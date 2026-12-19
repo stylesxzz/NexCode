@@ -496,6 +496,15 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
   if(u.pathname.startsWith("/api/service-integrations/")&&u.pathname.endsWith("/test")&&req.method==="POST"){
     const id=decodeURIComponent(u.pathname.split("/")[3]),item=cfg.serviceIntegrations.find(x=>x.id===id);if(!item) return send(res,404,{error:"Integração não encontrada."});if(item.enabled===false)throw Error("Ative a integração antes de testá-la.");
     const provider=String(item.provider||"").toLowerCase(),secret=item.secret||"";
+    if(provider.includes("vercel")||provider.includes("vercel-deploy")){
+      if(!secret||!item.account)throw Error("Informe token Vercel e Project ID no campo conta.");const response=await fetch("https://api.vercel.com/v9/projects/"+encodeURIComponent(item.account),{headers:{authorization:"Bearer "+secret},signal:AbortSignal.timeout(15000)});const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error?.message||"Falha ao validar projeto Vercel.");return send(res,200,{ok:true,message:"Vercel conectado ao projeto "+(result.name||item.account)+".",projectId:result.id||item.account});
+    }
+    if(provider.includes("cloudflare")){
+      const parts=String(item.account||"").split("|");if(!secret||parts.length!==2)throw Error("Conta deve conter ZoneID|domínio-da-zona.");const response=await fetch("https://api.cloudflare.com/client/v4/zones/"+encodeURIComponent(parts[0]),{headers:{authorization:"Bearer "+secret},signal:AbortSignal.timeout(15000)});const result=await response.json().catch(()=>({}));if(!response.ok||result.success!==true)throw Error(result.errors?.map(x=>x.message).join("; ")||"Falha ao validar zona Cloudflare.");if(String(result.result.name).toLowerCase()!==parts[1].toLowerCase())throw Error("O Zone ID não corresponde ao domínio informado.");return send(res,200,{ok:true,message:"Cloudflare conectado à zona "+result.result.name+"."});
+    }
+    if(provider.includes("cpanel")){
+      if(!secret||!item.account||!item.endpoint)throw Error("Informe host HTTPS, usuário cPanel e API token.");const host=new URL(item.endpoint);if(host.protocol!=="https:")throw Error("cPanel exige HTTPS.");const response=await fetch(new URL("/execute/Version","https://"+host.host+":2083"),{headers:{authorization:"cpanel "+item.account+":"+secret},signal:AbortSignal.timeout(15000)});const result=await response.json().catch(()=>({}));if(!response.ok||result.status!==1)throw Error("Falha ao validar API cPanel.");return send(res,200,{ok:true,message:"cPanel conectado."});
+    }
     if(provider.includes("resend")){
       if(!secret)throw Error("A integração Resend não tem API key.");
       const response=await fetch("https://api.resend.com/domains",{headers:{authorization:"Bearer "+secret},signal:AbortSignal.timeout(15000)});const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.message||"Falha ao validar Resend.");return send(res,200,{ok:true,message:"Resend conectado.",domains:Array.isArray(result.data)?result.data.length:null});
