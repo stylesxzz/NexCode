@@ -293,6 +293,7 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
  if(u.pathname==="/api/auth/login"&&req.method==="POST"){
   if(!allowAuthAttempt(req))return send(res,429,{error:"Muitas tentativas. Aguarde 15 minutos."});
   const b=await body(req),password=String(b.password||"");
+  if(password.length>256)return send(res,400,{error:"A senha excede o limite de 256 caracteres."});
   if(!cfg.adminPasswordHash||!cfg.adminPasswordSalt||!eq(scryptSync(password,cfg.adminPasswordSalt,64).toString("hex"),cfg.adminPasswordHash))return send(res,401,{error:"Senha incorreta."});
   return send(res,200,{token:issueSession(),expiresIn:43200});
  }
@@ -310,6 +311,7 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
  if(u.pathname==="/api/auth/setup"&&req.method==="POST"){
   if(cfg.adminPasswordHash)return send(res,409,{error:"A senha de administrador já foi configurada."});
   const password=String((await body(req)).password||"");
+  if(password.length>256)return send(res,400,{error:"A senha excede o limite de 256 caracteres."});
   if(password.length<12)return send(res,400,{error:"Use uma senha com pelo menos 12 caracteres."});
   cfg.adminPasswordSalt=randomBytes(16).toString("hex");
   cfg.adminPasswordHash=scryptSync(password,cfg.adminPasswordSalt,64).toString("hex");
@@ -387,4 +389,4 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
  let p=resolve(WEB,u.pathname==="/"?"index.html":decodeURIComponent(u.pathname.slice(1)));if(!inside(WEB,p))return send(res,404,{error:"Not found"});let file;try{file=await readFile(p)}catch(e){if(e.code==="ENOENT")return send(res,404,{error:"Not found"});throw e}res.writeHead(200,{"content-type":({".html":"text/html; charset=utf-8",".css":"text/css",".js":"text/javascript"})[extname(p)]||"application/octet-stream","x-content-type-options":"nosniff"});res.end(file)
  }catch(e){if(res.headersSent){res.destroy(e);return}send(res,500,{error:e.message})}});
 server.requestTimeout=0;server.timeout=0;
-server.listen(PORT,"127.0.0.1",()=>console.log("\nNEXO LOCAL AGENT\nWorkspace: "+WORK+"\nOpen: http://127.0.0.1:"+PORT+"\nPairing code: "+code+"\nKeep this terminal open. Ctrl+C to stop.\n"));
+server.listen(PORT,"127.0.0.1",()=>console.log("\nNEXO LOCAL AGENT\nWorkspace: "+WORK+"\nOpen: http://127.0.0.1:"+PORT+"\n"+(cfg.adminPasswordHash?"Admin password authentication: enabled":"Initial pairing code: "+code)+"\nKeep this terminal open. Ctrl+C to stop.\n"));
