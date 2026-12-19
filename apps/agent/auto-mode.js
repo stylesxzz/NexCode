@@ -443,7 +443,7 @@ export function createAutoModeStore({
     },
     markInvoiceStatus(invoiceId, status) {
       if (!["awaiting_payment", "on_hold", "failed", "refunded"].includes(status)) throw new Error("Estado de cobrança inválido.");
-      const result = db.prepare("UPDATE invoices SET status=? WHERE id=? AND status<>'paid'").run(status, String(invoiceId || ""));
+      const result = db.prepare("UPDATE invoices SET status=? WHERE id=?").run(status, String(invoiceId || ""));
       if (!result.changes) throw new Error("Cobrança não encontrada ou já liquidada.");
       audit("payment-provider", "invoice." + status, "invoice", invoiceId, {});
       return db.prepare("SELECT * FROM invoices WHERE id=?").get(String(invoiceId));
