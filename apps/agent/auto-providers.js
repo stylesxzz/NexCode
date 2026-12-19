@@ -187,13 +187,15 @@ export function createAsaasBillingHandler({ store, env = process.env, fetchImpl 
     let delivered = 0;
     for (const channel of invoice.billing_channels) {
       if (!["email", "whatsapp"].includes(channel)) continue;
+      const latest = store.getInvoiceContext(invoice.id);
+      if (!latest || latest.status === "paid" || !latest.billing_consent || !latest.billing_channels?.includes(channel)) continue;
       const claim = store.claimBillingDelivery(invoice.id, channel);
       if (!claim.claimed) {
         if (claim.sent) continue;
         throw new Error("Entrega de cobrança em andamento para o canal " + channel + "; o worker tentará novamente.");
       }
       try {
-        const messageId = channel === "email" ? await sendEmail(invoice, payment) : await sendWhatsApp(invoice, payment);
+        const messageId = channel === "email" ? await sendEmail(latest, payment) : await sendWhatsApp(latest, payment);
         store.finishBillingDelivery(invoice.id, channel, { providerMessageId: messageId });
         delivered++;
       } catch (error) {
@@ -201,7 +203,9 @@ export function createAsaasBillingHandler({ store, env = process.env, fetchImpl 
         throw error;
       }
     }
-    if (!delivered && !invoice.billing_channels.every(channel => store.isBillingDeliverySent(invoice.id, channel))) {
+    const remainingChannels = store.getInvoiceContext(invoice.id)?.billing_channels || [];
+    if (!remainingChannels.length) return { invoiceId: invoice.id, skipped: "consent_withdrawn" };
+    if (!delivered && !remainingChannels.every(channel => store.isBillingDeliverySent(invoice.id, channel))) {
       throw new Error("Nenhum canal de cobrança foi entregue. Revise as integrações autorizadas.");
     }
     return { invoiceId: invoice.id, providerReference: payment.id, deliveredChannels: delivered };
@@ -355,10 +359,12 @@ export function createHodleBillingHandler({ store, settings = {}, env = process.
     let delivered = 0;
     for (const channel of invoice.billing_channels) {
       if (!["email", "whatsapp"].includes(channel)) continue;
+      const latest = store.getInvoiceContext(invoice.id);
+      if (!latest || latest.status === "paid" || !latest.billing_consent || !latest.billing_channels?.includes(channel)) continue;
       const claim = store.claimBillingDelivery(invoice.id, channel);
       if (!claim.claimed) { if (claim.sent) continue; throw new Error("Entrega de cobrança em andamento para " + channel + "."); }
       try {
-        const messageId = channel === "email" ? await sendEmail(invoice, payment) : await sendWhatsApp(invoice, payment);
+        const messageId = channel === "email" ? await sendEmail(latest, payment) : await sendWhatsApp(latest, payment);
         store.finishBillingDelivery(invoice.id, channel, { providerMessageId: messageId });
         delivered++;
       } catch (error) {
@@ -366,7 +372,9 @@ export function createHodleBillingHandler({ store, settings = {}, env = process.
         throw error;
       }
     }
-    if (!delivered && !invoice.billing_channels.every(channel => store.isBillingDeliverySent(invoice.id, channel))) {
+    const remainingChannels = store.getInvoiceContext(invoice.id)?.billing_channels || [];
+    if (!remainingChannels.length) return { invoiceId: invoice.id, skipped: "consent_withdrawn" };
+    if (!delivered && !remainingChannels.every(channel => store.isBillingDeliverySent(invoice.id, channel))) {
       throw new Error("Nenhum canal de cobrança foi entregue. Revise as integrações e o consentimento.");
     }
     return { invoiceId: invoice.id, provider: "hodle", providerReference: payment.id, deliveredChannels: delivered };
