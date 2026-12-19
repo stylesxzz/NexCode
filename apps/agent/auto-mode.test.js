@@ -230,3 +230,28 @@ describe("channel-specific outreach opt-out", () => {
     store.close();
   });
 });
+
+describe("approved business fulfillment jobs",()=>{
+  it("queues site publishing only after owner approval",()=>{
+    const store=makeStore();
+    const approval=store.requestApproval({action:"site.publish",risk:"sensitive",summary:"Publicar site",details:{siteDirectory:"generated-sites/cliente"}});
+    expect(store.listJobs({status:"all"})).toHaveLength(0);
+    const decision=store.decideApproval(approval.id,"approved","owner");
+    expect(decision.queuedJobId).toBeTruthy();
+    expect(store.listJobs({status:"all"})[0].kind).toBe("site.publish");
+  });
+  it("queues DNS and mailbox provisioning only after explicit approval",()=>{
+    const store=makeStore();
+    for(const action of ["domain.dns.create","email.mailbox.create"]){
+      const approval=store.requestApproval({action,risk:"sensitive",summary:action,details:{resource:"client"}});
+      expect(store.decideApproval(approval.id,"approved","owner").queuedJobId).toBeTruthy();
+    }
+    expect(store.listJobs({status:"all"}).map(job=>job.kind).sort()).toEqual(["domain.dns.create","email.mailbox.create"]);
+  });
+  it("does not enqueue a rejected sensitive operation",()=>{
+    const store=makeStore();
+    const approval=store.requestApproval({action:"site.publish",risk:"sensitive",summary:"Publicar",details:{}});
+    store.decideApproval(approval.id,"rejected","owner");
+    expect(store.listJobs({status:"all"})).toHaveLength(0);
+  });
+});
