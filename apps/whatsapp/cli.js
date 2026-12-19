@@ -332,6 +332,21 @@ async function handleAdminCommand(sock, jid, text) {
     await sendText(sock, jid, "NexCode ativa.\nWorkspace: " + status.workspace + "\nModelo: " + (status.model || "não configurado") + "\nWhatsApp: conectado.");
     return true;
   }
+  if (/^\\/auto(?:\\s|$)/i.test(command)) {
+    const result = await agentApi("/api/auto/commands", "POST", { command });
+    await sendText(sock, jid, result.reply || "Comando Auto Mode processado.");
+    return true;
+  }
+  const approvalMatch = command.match(/^\\/(approve|reject)\\s+([A-Za-z0-9-]+)(?:\\s+([\\s\\S]+))?$/i);
+  if (approvalMatch) {
+    const [, verb, approvalId, note = ""] = approvalMatch;
+    const result = await agentApi("/api/auto/approvals/" + encodeURIComponent(approvalId) + "/decision", "POST", {
+      decision: verb.toLowerCase() === "approve" ? "approved" : "rejected",
+      note
+    });
+    await sendText(sock, jid, "Aprovação " + approvalId + ": " + result.approval.status + ".");
+    return true;
+  }
   if (command === "/skills") {
     const result = await agentApi("/api/skills");
     const skills = Array.isArray(result.skills) ? result.skills : Array.isArray(result) ? result : [];
@@ -417,6 +432,10 @@ async function handleAdminCommand(sock, jid, text) {
     await sendText(sock, jid, [
       "NexCode WhatsApp — comandos",
       "/status — estado do agente",
+      "/auto status — estado do modo comercial",
+      "/auto on|off|pause|resume|stop|report — controlar prospecção autônoma",
+      "/approve ID — aprovar ação sensível pendente",
+      "/reject ID [motivo] — rejeitar ação sensível",
       "/skills — listar Skills",
       "/skills instalar URL — instalar uma Skill",
       "/skills remover Nome — remover uma Skill",
