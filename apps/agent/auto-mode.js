@@ -398,13 +398,16 @@ export function createAutoModeStore({
       audit(actor, "client.created", "client", id, { billingConsent: consent, channels });
       return publicRow(db.prepare("SELECT * FROM clients WHERE id=?").get(id));
     },
-    withdrawBillingConsent(phone, actor = "whatsapp-client") {
+    withdrawWhatsAppConsent(phone, actor = "whatsapp-client") {
       const normalized = String(phone || "").replace(/\D/g, "");
       if (!normalized) throw new Error("Telefone inválido para cancelar lembretes.");
-      const matches = db.prepare("SELECT id, phone FROM clients").all().filter(client => String(client.phone || "").replace(/\D/g, "") === normalized);
-      const update = db.prepare("UPDATE clients SET billing_consent=0, billing_channels_json='[]', updated_at=? WHERE id=?");
-      for (const client of matches) update.run(isoNow(), client.id);
-      if (matches.length) audit(actor, "client.billing_consent_withdrawn", "client", normalized, { updated: matches.length });
+      const matches = db.prepare("SELECT id, phone, billing_consent, billing_channels_json FROM clients").all().filter(client => String(client.phone || "").replace(/\D/g, "") === normalized);
+      const update = db.prepare("UPDATE clients SET billing_consent=?, billing_channels_json=?, updated_at=? WHERE id=?");
+      for (const client of matches) {
+        const channels = parseJson(client.billing_channels_json).filter(channel => channel !== "whatsapp");
+        update.run(channels.length > 0 && Boolean(client.billing_consent) ? 1 : 0, JSON.stringify(channels), isoNow(), client.id);
+      }
+      if (matches.length) audit(actor, "client.whatsapp_consent_withdrawn", "client", normalized, { updated: matches.length });
       return { updated: matches.length, phone: normalized };
     },
     listClients({ limit = 50 } = {}) {
