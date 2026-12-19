@@ -15,7 +15,7 @@ function dateIso(value, label) {
 function publicRow(row) {
   if (!row) return null;
   const result = { ...row };
-  for (const key of ["payload_json", "details_json", "billing_channels_json", "consents_json"]) {
+  for (const key of ["payload_json", "details_json", "billing_channels_json", "consents_json", "contact_opt_out_channels_json"]) {
     if (key in result) {
       const target = key.replace("_json", "");
       result[target] = parseJson(result[key]);
@@ -184,6 +184,7 @@ export function createAutoModeStore({
   };
   ensureColumn("clients", "asaas_customer_id", "TEXT");
   ensureColumn("leads", "contact_permission_evidence", "TEXT");
+  ensureColumn("leads", "contact_opt_out_channels_json", "TEXT DEFAULT '[]'");
   ensureColumn("invoices", "payment_url", "TEXT");
   ensureColumn("invoices", "pix_payload", "TEXT");
   ensureColumn("invoices", "pix_encoded_image", "TEXT");
@@ -412,6 +413,7 @@ export function createAutoModeStore({
         throw new Error("Contato bloqueado: permissão documentada ausente ou lead opt-out.");
       }
       if (!["email", "whatsapp"].includes(channel)) throw new Error("Canal de contato inválido.");
+      if (parseJson(lead.contact_opt_out_channels_json).includes(channel)) throw new Error("O lead cancelou este canal de contato.");
       const id = randomUUID(), now = isoNow();
       db.prepare("INSERT INTO outreach_events(id, lead_id, channel, content_hash, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?) ON CONFLICT(lead_id,channel,content_hash) DO NOTHING")
         .run(id, lead.id, channel, String(contentHash || ""), now);
@@ -461,9 +463,13 @@ export function createAutoModeStore({
         const channels = parseJson(client.billing_channels_json).filter(channel => channel !== "whatsapp");
         update.run(channels.length > 0 && Boolean(client.billing_consent) ? 1 : 0, JSON.stringify(channels), isoNow(), client.id);
       }
-      const leadMatches = db.prepare("SELECT id, contact_phone FROM leads").all().filter(lead => String(lead.contact_phone || "").replace(/\D/g, "") === normalized);
-      const optOut = db.prepare("UPDATE leads SET contact_permission='opted_out', opt_out_at=?, status='opted_out', updated_at=? WHERE id=?");
-      for (const lead of leadMatches) optOut.run(isoNow(), isoNow(), lead.id);
+      const leadMatches = db.prepare("SELECT id, contact_phone, contact_opt_out_channels_json FROM leads").all().filter(lead => String(lead.contact_phone || "").replace(/\D/g, "") === normalized);
+      const optOut = db.prepare("UPDATE leads SET contact_opt_out_channels_json=?, updated_at=? WHERE id=?");
+      for (const lead of leadMatches) {
+        const channels = parseJson(lead.contact_opt_out_channels_json);
+        if (!channels.includes("whatsapp")) channels.push("whatsapp");
+        optOut.run(JSON.stringify(channels), isoNow(), lead.id);
+      }
       const updated = matches.length + leadMatches.length;
       if (updated) audit(actor, "contact.whatsapp_consent_withdrawn", "phone", normalized, { clients: matches.length, leads: leadMatches.length });
       return { updated, clientsUpdated: matches.length, leadsUpdated: leadMatches.length, phone: normalized };
