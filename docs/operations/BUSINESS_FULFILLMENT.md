@@ -20,7 +20,7 @@ Crie uma integração em APIs e serviços. O campo Provedor precisa usar um dos 
 | Provedor | Tipo | Campo Conta | Campo Endpoint | Segredo |
 |---|---|---|---|---|
 | vercel-deploy | API | Project ID Vercel | opcional | Vercel Access Token |
-| cloudflare-dns | API | ZONE_ID|dominio.com.br | opcional | API Token com Zone DNS Edit |
+| cloudflare-dns | API | ZONE_ID\\|dominio.com.br | opcional | API Token com Zone DNS Edit |
 | cpanel-email | E-mail | usuário cPanel | https://cpanel.dominio.com | cPanel API Token |
 | resend | E-mail | remetente verificado, ex. NexCode <noreply@dominio.com> | opcional | Resend API Key |
 | meshy | Mídia | opcional | opcional | Meshy API Key |
