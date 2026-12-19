@@ -10,11 +10,14 @@ import { importPdfFile, importPdfUrl, listKnowledgeBooks, removeKnowledgeBook, r
 import { listBookmarks, addBookmark, removeBookmark, refreshBookmark, refreshAllBookmarks, retrieveBookmarks, formatBookmarkContext } from "./bookmarks.js";
 import { handleCreativeRequest } from "./creative-web.js";
 import { createAutoModeStore, handleAutoCommand, isSensitiveAutoAction } from "./auto-mode.js";
+import { createAsaasBillingHandler, verifyAsaasPaymentEvent } from "./auto-providers.js";
 
 const ROOT=resolve(fileURLToPath(new URL("../../",import.meta.url))), WEB=join(ROOT,"apps/web"), HOME=join(homedir(),".nexcode"), MODEL_DIR=join(HOME,"models"); let PORT=+(process.env.NEXCODE_PORT||4173); const HOST=process.env.NEXCODE_HOST||"127.0.0.1", WORK=resolve(process.env.NEXCODE_WORKSPACE||process.argv[2]||process.cwd());
 await mkdir(HOME,{recursive:true,mode:0o700});
 await mkdir(MODEL_DIR,{recursive:true,mode:0o700});
 const autoMode=createAutoModeStore({dbPath:process.env.NEXCODE_AUTO_MODE_DB||join(HOME,"auto-mode.sqlite"),intervalMs:Number(process.env.NEXCODE_AUTO_MODE_INTERVAL_MS)||5000});
+const asaasBillingHandler=createAsaasBillingHandler({store:autoMode,env:process.env});
+if(asaasBillingHandler)autoMode.addHandler("billing.reminder",asaasBillingHandler);
 autoMode.start();
 const cf=join(HOME,"config.json"),mf=join(HOME,"memory.json"),sd=join(HOME,"skills");
 await mkdir(sd,{recursive:true,mode:0o700});
@@ -276,6 +279,14 @@ async function agent(msgs,emit){
  return"Limite de ações atingido."
 }
 const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"http://localhost");
+ if(u.pathname==="/webhooks/asaas"&&req.method==="POST"){
+  if(!process.env.ASAAS_WEBHOOK_TOKEN||!process.env.ASAAS_API_KEY)return send(res,503,{error:"Webhook Asaas não configurado."});
+  const event=await body(req);
+  try{
+   const result=await verifyAsaasPaymentEvent({event:{...event,__authToken:String(req.headers["asaas-access-token"]||"")},webhookToken:process.env.ASAAS_WEBHOOK_TOKEN,apiKey:process.env.ASAAS_API_KEY,baseUrl:process.env.ASAAS_BASE_URL,store:autoMode});
+   return send(res,200,{ok:true,...result});
+  }catch(error){return send(res,error.statusCode||400,{error:error.message});}
+ }
  if(u.pathname==="/oauth/callback"){const state=u.searchParams.get("state"),pending=oauthPending.get(state);if(!pending)return send(res,400,{error:"Estado OAuth inválido ou expirado."});oauthPending.delete(state);if(u.searchParams.get("error"))return send(res,400,{error:u.searchParams.get("error_description")||u.searchParams.get("error")});const serverCfg=cfg.mcp.find(x=>x.name===pending.name);const tokenData=await jsonFetch(pending.metadata.token_endpoint,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",code:u.searchParams.get("code"),redirect_uri:"http://127.0.0.1:"+PORT+"/oauth/callback",client_id:pending.client.client_id,code_verifier:pending.verifier})});serverCfg.oauthClient=pending.client;serverCfg.accessToken=tokenData.access_token;serverCfg.refreshToken=tokenData.refresh_token||"";await save();const mcp={...serverCfg};const tools=await connectMcp(mcp);serverCfg.status="connected";await save();res.writeHead(200,{"content-type":"text/html; charset=utf-8"});return res.end("<h2>Conta autorizada. MCP conectado ao NEXCODE.</h2><p>Você pode fechar esta aba e voltar ao agente.</p><script>setTimeout(()=>window.close(),1200)</script>")}
  if(u.pathname==="/api/pair"&&req.method==="POST"){if(!eq((await body(req)).code,code))return send(res,401,{error:"Código incorreto"});paired=true;return send(res,200,{token})}
  if(u.pathname.startsWith("/api/")&&(!paired||!eq(req.headers.authorization?.replace(/^Bearer /,""),token)))return send(res,401,{error:"Não pareado"});
