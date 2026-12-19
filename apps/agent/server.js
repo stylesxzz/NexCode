@@ -33,9 +33,14 @@ const cfg=transformSecrets(storedCfg,"decrypt");
 const autoDbPath=process.env.NEXCODE_AUTO_MODE_DB||join(HOME,"auto-mode.sqlite");
 const autoMode=createAutoModeStore({dbPath:autoDbPath,intervalMs:Number(process.env.NEXCODE_AUTO_MODE_INTERVAL_MS)||5000});
 await chmod(autoDbPath,0o600);
-const prospectingHandler=createProspectingHandler({env:process.env});
+const serviceSecret=(...names)=>cfg.serviceIntegrations.find(x=>x.enabled!==false&&names.some(name=>String(x.provider||"").toLowerCase()===name.toLowerCase()))?.secret||"";
+const prospectingEnv={...process.env,GOOGLE_MAPS_API_KEY:process.env.GOOGLE_MAPS_API_KEY||serviceSecret("google-places","google maps places"),PAGESPEED_API_KEY:process.env.PAGESPEED_API_KEY||serviceSecret("pagespeed","pagespeed insights")};
+const prospectingHandler=createProspectingHandler({env:prospectingEnv});
 if(prospectingHandler)autoMode.addHandler("prospecting.scan",prospectingHandler);
-if(process.env.NEXCODE_BILLING_PROVIDER==="asaas"){const asaasBillingHandler=createAsaasBillingHandler({store:autoMode,env:process.env});if(asaasBillingHandler)autoMode.addHandler("billing.reminder",asaasBillingHandler)}
+const hodleSettings={...(cfg.hodle||{}),publicUrl:cfg.publicUrl||""};
+const hodleBillingHandler=createHodleBillingHandler({store:autoMode,settings:hodleSettings,env:{...process.env,RESEND_API_KEY:process.env.RESEND_API_KEY||serviceSecret("resend"),NEXCODE_EMAIL_FROM:process.env.NEXCODE_EMAIL_FROM||serviceSecret("resend-from"),WHATSAPP_CLOUD_ACCESS_TOKEN:process.env.WHATSAPP_CLOUD_ACCESS_TOKEN||serviceSecret("whatsapp-cloud"),WHATSAPP_PHONE_NUMBER_ID:process.env.WHATSAPP_PHONE_NUMBER_ID||serviceSecret("whatsapp-phone-number-id"),WHATSAPP_TEMPLATE_BILLING:process.env.WHATSAPP_TEMPLATE_BILLING||serviceSecret("whatsapp-billing-template")}});
+if(hodleBillingHandler)autoMode.addHandler("billing.reminder",hodleBillingHandler);
+else if(process.env.NEXCODE_BILLING_PROVIDER==="asaas"){const asaasBillingHandler=createAsaasBillingHandler({store:autoMode,env:process.env});if(asaasBillingHandler)autoMode.addHandler("billing.reminder",asaasBillingHandler)}
 autoMode.start();
 cfg.mcp??=[];cfg.models??=[];cfg.roleModels??={};cfg.serviceIntegrations??=[];cfg.publicUrl??=process.env.NEXCODE_PUBLIC_URL||"";cfg.ownerPhone??="";cfg.setupComplete??=!!cfg.dashboardPasswordHash;delete cfg.audioModel;delete cfg.audioAccessStatus;const HOST=process.env.NEXCODE_HOST||(cfg.publicUrl?"0.0.0.0":"127.0.0.1");
 const roleProfiles=[{id:"role-kimi-k31-pro",name:"Kimi K3.1 Pro — Cérebro",baseUrl:"https://integrate.api.nvidia.com/v1",model:"moonshotai/kimi-k3.1-pro",kind:"remote",role:"brain"},{id:"role-glm-53-flash",name:"GLM 5.3 Flash — Executor de desenvolvimento",baseUrl:"https://integrate.api.nvidia.com/v1",model:"z-ai/glm-5.3-flash",kind:"remote",role:"development"},{id:"role-nemotron-3-ultra",name:"Nemotron 3 Ultra 550B — Arquiteto e revisor",baseUrl:"https://integrate.api.nvidia.com/v1",model:"nvidia/nemotron-3-ultra-550b-a55b",kind:"remote",role:"development-review"},{id:"role-nemotron-35-super",name:"Nemotron 3.5 Super VL 120B — Engenharia e qualidade",baseUrl:"https://integrate.api.nvidia.com/v1",model:"nvidia/nemotron-3.5-super-vl-120b-a12b",kind:"remote",role:"development-review"}];
