@@ -187,7 +187,7 @@ describe("outreach approvals", () => {
     });
     const approval = store.requestApproval({
       action: "outreach.send", risk: "sensitive", summary: "Enviar primeiro contato",
-      details: { leadId: lead.id, channel: "email", subject: "Proposta", message: "Olá, podemos conversar?" }
+      details: { leadId: lead.id, channel: "email", recipient: lead.contact_email, subject: "Proposta", message: "Olá, podemos conversar?" }
     });
     const decision = store.decideApproval(approval.id, "approved", "owner");
     expect(decision.status).toBe("approved");
