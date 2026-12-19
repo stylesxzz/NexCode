@@ -154,3 +154,33 @@ Se a NexCode estiver publicada em um domínio HTTPS acessível ao pagador, defin
 - Notas de voz recebidas são convertidas com FFmpeg para WAV e enviadas ao Nemotron 3 Nano Omni para análise. Instale FFmpeg (`sudo apt install ffmpeg` no Debian/Ubuntu; `pkg install ffmpeg` no Termux).
 - O model card NVIDIA declara entrada WAV/MP3 e suporte de idioma em inglês; português precisa de validação. As respostas desta versão continuam em texto.
 - Atendimento de chamadas WhatsApp e conversa por voz em tempo real ainda não estão implementados. Isso exige módulo VoIP compatível, canal de áudio em tempo real, FFmpeg e TTS; não é equivalente a receber uma nota de voz.
+
+
+## Auto Mode comercial e entrega de clientes
+
+O Auto Mode controla a prospecção, não o atendimento manual nem a cobrança de contratos já ativos. Use `/auto on` para habilitar prospecção e `/auto off` para interromper novas prospecções. Com ele desligado, continue solicitando tarefas normalmente ao agente. As cobranças de contratos ativos e os lembretes D-3 continuam independentes do estado do Auto Mode.
+
+O painel privado `/auto-mode.html` permite acompanhar leads, clientes, contratos, faturas, jobs, aprovações e auditoria. O fluxo comercial segue estas regras:
+
+- Leads descobertos começam com permissão de contato desconhecida. Registre evidência de permissão/base legal e respeite opt-out antes de abordar.
+- Primeiro contato exige aprovação individual com revisão do destinatário e da mensagem.
+- O gerador cria um site estático responsivo e uma prévia local; publicação Vercel exige aprovação.
+- DNS Cloudflare só pode ser alterado na zona do cliente autorizada e após aprovação. A titularidade do domínio permanece com o cliente.
+- Caixa postal pode ser criada por cPanel UAPI e senha inicial entregue via Resend após aprovação. O cliente deve alterar a senha imediatamente. Se o envio falhar após a criação, verifique a caixa no cPanel antes de tentar novamente.
+- O Creative Studio pode criar tarefas text-to-3D via Meshy e consultar o progresso. A geração consome créditos do provedor e pede confirmação.
+- Canva Connect e Google Workspace Admin SDK não estão implementados nesta etapa. CMS, loja virtual, editor visual completo e sites multipágina também não fazem parte do gerador atual.
+
+Configure Vercel, Cloudflare, cPanel, Resend, Meshy e Google Places em **APIs e serviços** no painel. Não coloque tokens em mensagens WhatsApp, arquivos versionados ou logs. Consulte o [guia de entrega comercial](../../docs/operations/BUSINESS_FULFILLMENT.md) e o [inventário de conectores](../../docs/integrations/AUTO_MODE_CONNECTORS.md).
+
+### Validação local
+
+Na raiz do monorepo:
+
+```bash
+pnpm install --frozen-lockfile
+npm install --prefix apps/whatsapp
+pnpm check:fulfillment
+pnpm start:whatsapp
+```
+
+A integração com contas externas, DNS público, QR/reconexão Baileys, webhooks e cobrança real ainda precisa ser testada com as credenciais e autorizações do proprietário. CI não valida serviços externos.
