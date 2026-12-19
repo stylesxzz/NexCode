@@ -614,6 +614,7 @@ export function createAutoModeStore({
           throw new Error("Contato bloqueado: lead sem permissão documentada ou com opt-out.");
         }
         if (!["email", "whatsapp"].includes(outreachDetails.channel)) throw new Error("Canal de contato inválido.");
+        if (parseJson(lead.contact_opt_out_channels_json).includes(outreachDetails.channel)) throw new Error("O lead cancelou este canal de contato.");
         if (outreachDetails.channel === "email" && !lead.contact_email) throw new Error("Lead sem e-mail para contato.");
         if (outreachDetails.channel === "whatsapp" && !lead.contact_phone) throw new Error("Lead sem telefone para contato.");
         const expectedRecipient = outreachDetails.channel === "email" ? lead.contact_email : lead.contact_phone;
