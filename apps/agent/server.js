@@ -10,6 +10,9 @@ import { importPdfFile, importPdfUrl, listKnowledgeBooks, removeKnowledgeBook, r
 import { listBookmarks, addBookmark, removeBookmark, refreshBookmark, refreshAllBookmarks, retrieveBookmarks, formatBookmarkContext } from "./bookmarks.js";
 import { handleCreativeRequest } from "./creative-web.js";
 import { analyzeNvidiaMedia, createHodleDeposit, getHodleDeposit } from "./integrations.js";
+import { createAutoModeStore, handleAutoCommand, isSensitiveAutoAction } from "./auto-mode.js";
+import { createAsaasBillingHandler, createHodleBillingHandler, verifyHodleWebhookSignature, reconcileHodlePaymentEvent } from "./auto-providers.js";
+import { createProspectingHandler } from "./auto-prospecting.js";
 
 const ROOT=resolve(fileURLToPath(new URL("../../",import.meta.url))), WEB=join(ROOT,"apps/web"), HOME=join(homedir(),".nexcode"), MODEL_DIR=join(HOME,"models"); let PORT=+(process.env.NEXCODE_PORT||4173); const WORK=resolve(process.env.NEXCODE_WORKSPACE||process.argv[2]||process.cwd());
 await mkdir(HOME,{recursive:true,mode:0o700});
@@ -30,7 +33,7 @@ function transformSecrets(value,mode){if(Array.isArray(value))return value.map(i
 function hasPlainSecrets(value){if(Array.isArray(value))return value.some(hasPlainSecrets);if(!value||typeof value!=="object"||value.__nexcodeSecret==="aes-256-gcm")return false;return Object.entries(value).some(([key,item])=>(SECRET_FIELDS.has(key)&&typeof item==="string"&&item.length>0)||hasPlainSecrets(item))}
 const storedCfg=await read(cf,{baseUrl:"https://api.openai.com/v1",model:"",apiKey:"",autonomy:false,mcp:[],models:[]}),needsSecretMigration=hasPlainSecrets(storedCfg);
 const cfg=transformSecrets(storedCfg,"decrypt");
-cfg.serviceIntegrations??=[];cfg.hodle??={};
+cfg.serviceIntegrations??=[];cfg.hodle??={};cfg.publicUrl??=process.env.NEXCODE_PUBLIC_URL||"";
 const autoDbPath=process.env.NEXCODE_AUTO_MODE_DB||join(HOME,"auto-mode.sqlite");
 const autoMode=createAutoModeStore({dbPath:autoDbPath,intervalMs:Number(process.env.NEXCODE_AUTO_MODE_INTERVAL_MS)||5000});
 await chmod(autoDbPath,0o600);
