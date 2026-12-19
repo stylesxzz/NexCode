@@ -385,10 +385,9 @@ export function createOutreachHandler({ store, env = process.env, fetchImpl = fe
   if (!store) throw new Error("O armazenamento do NexCode Auto Mode é obrigatório.");
   return async ({ approvalId, leadId, channel, subject = "", message = "" } = {}) => {
     const lead = store.getLead(leadId);
-    if (!lead) throw new Error("Lead não encontrado.");
-    if (!["consented", "documented_legitimate_interest"].includes(lead.contact_permission) || !lead.contact_permission_evidence || lead.opt_out_at) {
-      throw new Error("Contato bloqueado: permissão documentada ausente ou lead opt-out.");
-    }
+    if (!lead) return { skipped: "lead_not_found" };
+    if (lead.contact_permission === "opted_out" || lead.opt_out_at) return { leadId, skipped: "opted_out" };
+    if (!["consented", "documented_legitimate_interest"].includes(lead.contact_permission) || !lead.contact_permission_evidence) return { leadId, skipped: "permission_missing" };
     if (channel === "email" && !lead.contact_email) throw new Error("Lead sem e-mail cadastrado.");
     if (channel === "whatsapp" && !lead.contact_phone) throw new Error("Lead sem telefone cadastrado.");
     if (!["email", "whatsapp"].includes(channel)) throw new Error("Canal de contato inválido.");
