@@ -437,6 +437,17 @@ export function createAutoModeStore({
       if (!row) return null;
       return { ...row, billing_consent: Boolean(row.billing_consent), billing_channels: parseJson(row.billing_channels_json) };
     },
+    getInvoiceByProviderReference(reference) {
+      const row = db.prepare("SELECT id FROM invoices WHERE provider_reference=?").get(String(reference || ""));
+      return row ? this.getInvoiceContext(row.id) : null;
+    },
+    markInvoiceStatus(invoiceId, status) {
+      if (!["awaiting_payment", "on_hold", "failed", "refunded"].includes(status)) throw new Error("Estado de cobrança inválido.");
+      const result = db.prepare("UPDATE invoices SET status=? WHERE id=? AND status<>'paid'").run(status, String(invoiceId || ""));
+      if (!result.changes) throw new Error("Cobrança não encontrada ou já liquidada.");
+      audit("payment-provider", "invoice." + status, "invoice", invoiceId, {});
+      return db.prepare("SELECT * FROM invoices WHERE id=?").get(String(invoiceId));
+    },
     setAsaasCustomerId(clientId, providerCustomerId) {
       if (!clientId || !providerCustomerId) throw new Error("IDs do cliente e do provedor são obrigatórios.");
       db.prepare("UPDATE clients SET asaas_customer_id=?, updated_at=? WHERE id=?")
