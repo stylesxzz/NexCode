@@ -345,7 +345,7 @@ export function createHodleBillingHandler({ store, settings = {}, env = process.
 export async function verifyHodlePaymentEvent({ rawBody, signature, timestamp, secret, settings = {}, store, fetchImpl = fetch } = {}) {
   if (!store || !secret) throw Object.assign(new Error("Webhook Hodle não configurado."), { statusCode: 503 });
   const stamp = String(timestamp || ""), age = Math.abs(Math.floor(Date.now() / 1000) - Number(stamp));
-  if (!/^\d{10,13}$/.test(stamp) || !Number.isFinite(age) || age > 300) {
+  if (!/^\d{10}$/.test(stamp) || !Number.isFinite(age) || age > 300) {
     throw Object.assign(new Error("Timestamp do webhook Hodle inválido ou expirado."), { statusCode: 401 });
   }
   const expected = createHmac("sha256", secret).update(stamp + "." + String(rawBody || "")).digest();
