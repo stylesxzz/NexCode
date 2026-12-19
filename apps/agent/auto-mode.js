@@ -610,6 +610,8 @@ export function createAutoModeStore({
         if (!["email", "whatsapp"].includes(outreachDetails.channel)) throw new Error("Canal de contato inválido.");
         if (outreachDetails.channel === "email" && !lead.contact_email) throw new Error("Lead sem e-mail para contato.");
         if (outreachDetails.channel === "whatsapp" && !lead.contact_phone) throw new Error("Lead sem telefone para contato.");
+        const expectedRecipient = outreachDetails.channel === "email" ? lead.contact_email : lead.contact_phone;
+        if (!outreachDetails.recipient || String(outreachDetails.recipient) !== String(expectedRecipient)) throw new Error("O destinatário mudou desde a solicitação. Crie uma nova aprovação.");
         if (!String(outreachDetails.message || "").trim()) throw new Error("Mensagem de contato vazia.");
       }
       if (new Date(item.expires_at).getTime() <= Date.now()) {
