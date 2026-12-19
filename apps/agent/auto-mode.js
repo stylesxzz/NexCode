@@ -438,8 +438,12 @@ export function createAutoModeStore({
         const channels = parseJson(client.billing_channels_json).filter(channel => channel !== "whatsapp");
         update.run(channels.length > 0 && Boolean(client.billing_consent) ? 1 : 0, JSON.stringify(channels), isoNow(), client.id);
       }
-      if (matches.length) audit(actor, "client.whatsapp_consent_withdrawn", "client", normalized, { updated: matches.length });
-      return { updated: matches.length, phone: normalized };
+      const leadMatches = db.prepare("SELECT id, contact_phone FROM leads").all().filter(lead => String(lead.contact_phone || "").replace(/\D/g, "") === normalized);
+      const optOut = db.prepare("UPDATE leads SET contact_permission='opted_out', opt_out_at=?, status='opted_out', updated_at=? WHERE id=?");
+      for (const lead of leadMatches) optOut.run(isoNow(), isoNow(), lead.id);
+      const updated = matches.length + leadMatches.length;
+      if (updated) audit(actor, "contact.whatsapp_consent_withdrawn", "phone", normalized, { clients: matches.length, leads: leadMatches.length });
+      return { updated, clientsUpdated: matches.length, leadsUpdated: leadMatches.length, phone: normalized };
     },
     listClients({ limit = 50 } = {}) {
       const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
@@ -573,6 +577,18 @@ export function createAutoModeStore({
       const item = db.prepare("SELECT * FROM approvals WHERE id=?").get(id);
       if (!item) throw new Error("Aprovação não encontrada.");
       if (item.status !== "pending") throw new Error("Esta aprovação não está mais pendente.");
+      let outreachDetails = null;
+      if (decision === "approved" && item.action === "outreach.send") {
+        outreachDetails = parseJson(item.details_json);
+        const lead = db.prepare("SELECT * FROM leads WHERE id=?").get(String(outreachDetails.leadId || ""));
+        if (!lead || !["consented", "documented_legitimate_interest"].includes(lead.contact_permission) || !lead.contact_permission_evidence || lead.opt_out_at) {
+          throw new Error("Contato bloqueado: lead sem permissão documentada ou com opt-out.");
+        }
+        if (!["email", "whatsapp"].includes(outreachDetails.channel)) throw new Error("Canal de contato inválido.");
+        if (outreachDetails.channel === "email" && !lead.contact_email) throw new Error("Lead sem e-mail para contato.");
+        if (outreachDetails.channel === "whatsapp" && !lead.contact_phone) throw new Error("Lead sem telefone para contato.");
+        if (!String(outreachDetails.message || "").trim()) throw new Error("Mensagem de contato vazia.");
+      }
       if (new Date(item.expires_at).getTime() <= Date.now()) {
         db.prepare("UPDATE approvals SET status='expired', decided_at=? WHERE id=?").run(isoNow(), id);
         throw new Error("A aprovação expirou. Crie uma nova solicitação.");
@@ -580,7 +596,9 @@ export function createAutoModeStore({
       db.prepare("UPDATE approvals SET status=?, decided_at=?, decision_note=? WHERE id=?")
         .run(decision, isoNow(), String(note).slice(0, 1000), id);
       audit(actor, "approval." + decision, "approval", id, { note });
-      return publicRow(db.prepare("SELECT * FROM approvals WHERE id=?").get(id));
+      let outreachJob = null;
+      if (outreachDetails) outreachJob = enqueueJob({ kind: "outreach.send", payload: { approvalId: id, ...outreachDetails }, runAt: isoNow(), idempotencyKey: "outreach-approval:" + id, maxAttempts: 3 });
+      return { ...publicRow(db.prepare("SELECT * FROM approvals WHERE id=?").get(id)), queuedJobId: outreachJob?.id || null };
     },
     listApprovals({ status = "pending", limit = 100 } = {}) {
       const safeLimit = Math.max(1, Math.min(300, Number(limit) || 100));
