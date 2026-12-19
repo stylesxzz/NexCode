@@ -181,3 +181,53 @@ describe("Hodle-first recurring billing", () => {
     expect(recorded[1]).toEqual(["event", "hodle", "evt-hodle-1", "DEPOSIT_ASSET_SUCCESS", "nexcode-invoice-789"]);
   });
 });
+
+
+describe("WhatsApp Edition notification bridge", () => {
+  it("uses the private SMTP and Baileys bridge for consented Hodle invoices", async () => {
+    const calls = [], deliveries = [];
+    const invoice = {
+      id: "invoice-bridge", status: "scheduled", due_at: "2026-12-22T12:00:00.000Z",
+      amount_cents: 10000, client_name: "Cliente Bridge", client_email: "client@example.com",
+      client_phone: "5562999990000", client_status: "active", billing_consent: true,
+      billing_channels: ["email", "whatsapp"], contract_description: "Manutenção mensal",
+      provider_reference: null, pix_payload: null
+    };
+    const store = {
+      getInvoiceContext: () => invoice,
+      setInvoicePaymentData: (_id, data) => Object.assign(invoice, { provider_reference: data.providerReference, pix_payload: data.pixPayload, payment_url: data.paymentUrl }),
+      claimBillingDelivery: (_id, channel) => ({ claimed: true, sent: false }),
+      finishBillingDelivery: (_id, channel, data) => deliveries.push({ channel, ...data }),
+      isBillingDeliverySent: () => false
+    };
+    const handler = createHodleBillingHandler({
+      store,
+      settings: {
+        apiKey: "hodle-key", environment: "sandbox", walletAddress: "0x1111111111111111111111111111111111111111",
+        asset: "USDT", network: "polygon", counterpartyName: "Titular", counterpartyCountry: "BR",
+        walletReason: "Purchase of digital assets for my own wallet", kycApproved: true,
+        thirdPartyDepositsEnabled: true,
+        email: { host: "smtp.example.com", port: 587, secure: false, user: "mailer", pass: "smtp-secret", from: "NexCode <billing@example.com>" }
+      },
+      env: { NEXCODE_WHATSAPP_BRIDGE_URL: "http://127.0.0.1:4174", NEXCODE_WHATSAPP_BRIDGE_TOKEN: "bridge-token" },
+      fetchImpl: async (url, options = {}) => {
+        const body = options.body ? JSON.parse(options.body) : null;
+        calls.push({ url: String(url), body, authorization: options.headers?.authorization });
+        if (String(url) === "https://sandbox-api.hodle.com.br/api/deposit/asset") return response({ success: true, externalId: "nexcode-invoice-bridge", qrCode: "PIX-BRIDGE", expiresAt: "2026-12-22T12:30:00.000Z" });
+        if (String(url) === "http://127.0.0.1:4174/send-email") return response({ id: "smtp-bridge-id" });
+        if (String(url) === "http://127.0.0.1:4174/send-whatsapp") return response({ id: "baileys-bridge-id" });
+        throw new Error("Unexpected URL: " + url);
+      }
+    });
+    const result = await handler({ invoiceId: invoice.id });
+    expect(result.deliveredChannels).toBe(2);
+    expect(calls.map(call => call.url)).toEqual([
+      "https://sandbox-api.hodle.com.br/api/deposit/asset",
+      "http://127.0.0.1:4174/send-email",
+      "http://127.0.0.1:4174/send-whatsapp"
+    ]);
+    expect(calls[1].body.email.pass).toBe("smtp-secret");
+    expect(calls[2].body).toMatchObject({ to: "5562999990000", pixPayload: "PIX-BRIDGE" });
+    expect(deliveries.map(item => item.providerMessageId)).toEqual(["smtp-bridge-id", "baileys-bridge-id"]);
+  });
+});
