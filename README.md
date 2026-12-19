@@ -365,7 +365,7 @@ O Auto Mode possui controle independente da conversa normal:
 - O cadastro de contratos exige aceite explícito e consentimento do cliente para os canais de cobrança. O cliente pode responder `SAIR` no WhatsApp para cancelar apenas os lembretes por WhatsApp; o consentimento de e-mail permanece separado.
 - **Cobranças de contratos ativos não dependem de `/auto on`**. Desligar a prospecção não interrompe lembretes e renovações já contratados.
 - A descoberta de leads usa Google Places quando uma chave válida é cadastrada no painel. Números públicos não são tratados como consentimento.
-- O primeiro contato por e-mail ou WhatsApp está disponível somente quando há permissão documentada e aprovação individual do proprietário. Follow-ups automáticos, negociação e fechamento autônomos ainda não estão implementados.
+- O primeiro contato por e-mail ou WhatsApp está disponível somente quando há permissão documentada e aprovação individual do proprietário. Leads começam sem permissão; o painel permite registrar evidência e bloquear contatos. `SAIR` no WhatsApp registra opt-out. Follow-ups automáticos, negociação e fechamento autônomos ainda não estão implementados.
 
 ### Hodle como provedor prioritário
 
