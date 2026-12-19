@@ -398,6 +398,13 @@ export function createAutoModeStore({
       audit(actor, "client.created", "client", id, { billingConsent: consent, channels });
       return publicRow(db.prepare("SELECT * FROM clients WHERE id=?").get(id));
     },
+    withdrawBillingConsent(phone, actor = "whatsapp-client") {
+      const normalized = String(phone || "").replace(/\\D/g, "");
+      if (!normalized) throw new Error("Telefone inválido para cancelar lembretes.");
+      const result = db.prepare("UPDATE clients SET billing_consent=0, billing_channels_json='[]', updated_at=? WHERE phone=?").run(isoNow(), normalized);
+      if (result.changes) audit(actor, "client.billing_consent_withdrawn", "client", normalized, { updated: result.changes });
+      return { updated: result.changes, phone: normalized };
+    },
     listClients({ limit = 50 } = {}) {
       const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
       return db.prepare("SELECT * FROM clients ORDER BY created_at DESC LIMIT ?").all(safeLimit).map(publicRow);
