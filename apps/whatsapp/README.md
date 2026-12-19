@@ -77,6 +77,10 @@ Depois de conectado, envie mensagens para a conversa **Mensagem para você** (se
 - Vídeos e documentos: baixados para `<workspace>/.nexo/whatsapp-media/` (limite de 24 MB) e referenciados no prompt. A análise visual direta de vídeo depende de ferramentas locais, como FFmpeg, e de um fluxo de análise configurado.
 - Áudios, figurinhas, mensagens de voz e transcrição automática ainda não fazem parte desta primeira integração.
 
+## Bridge privada de notificações
+
+A edição WhatsApp inicia uma bridge HTTP autenticada em loopback (`127.0.0.1`) antes de iniciar o agente. O Auto Mode pode reutilizar a sessão Baileys para enviar lembretes consentidos e o SMTP configurado no painel para e-mails. A porta é escolhida dinamicamente; opcionalmente, defina `NEXCODE_BRIDGE_PORT` para uma porta livre. A bridge não é publicada no domínio e exige um token aleatório em memória entre o processo pai e o agente.
+
 ## Comandos
 
 - `/status` — estado do agente e modelo ativo.
