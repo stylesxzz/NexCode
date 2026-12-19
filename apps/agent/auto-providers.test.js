@@ -41,7 +41,8 @@ describe("Asaas and billing provider adapters", () => {
     const fetchImpl = async (url, options = {}) => {
       const parsed = new URL(url);
       calls.push({ url: String(url), method: options.method || "GET", body: options.body ? JSON.parse(options.body) : null });
-      if (parsed.hostname === "api-sandbox.asaas.com" && parsed.pathname === "/v3/customers") return response({ id: "cus_test" }, 200);
+      if (parsed.hostname === "api-sandbox.asaas.com" && parsed.pathname === "/v3/customers" && options.method === "GET") return response({ data: [] });
+      if (parsed.hostname === "api-sandbox.asaas.com" && parsed.pathname === "/v3/customers" && options.method === "POST") return response({ id: "cus_test" }, 200);
       if (parsed.hostname === "api-sandbox.asaas.com" && parsed.pathname === "/v3/payments" && options.method === "GET") return response({ data: [] });
       if (parsed.hostname === "api-sandbox.asaas.com" && parsed.pathname === "/v3/payments" && options.method === "POST") return response({ id: "pay_test", externalReference: "invoice-123", invoiceUrl: "https://asaas.example/pay" }, 200);
       if (parsed.hostname === "api-sandbox.asaas.com" && parsed.pathname === "/v3/payments/pay_test/pixQrCode") return response({ payload: "000201PIX-TEST", encodedImage: "aGVsbG8=" });
