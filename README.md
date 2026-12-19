@@ -63,7 +63,7 @@ O navegador funciona como interface. O agente local é o componente que acessa o
 
 ### Creative Studio e geração 3D
 
-![Mockup conceitual da geração de modelos 3D no Creative Studio](docs/images/nexcode-workflow-editor.svg)
+![Mockup conceitual da geração de modelos 3D no Creative Studio](docs/images/nexcode-creative-3d.svg)
 
 ### Editor visual de workflows
 
