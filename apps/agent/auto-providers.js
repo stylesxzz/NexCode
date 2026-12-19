@@ -1,4 +1,4 @@
-import { timingSafeEqual, createHmac } from "node:crypto";
+import { timingSafeEqual, createHmac, createHash } from "node:crypto";
 import { createHodleDeposit, getHodleDeposit } from "./integrations.js";
 
 const day = value => new Date(value).toISOString().slice(0, 10);
@@ -378,6 +378,61 @@ export function createHodleBillingHandler({ store, settings = {}, env = process.
       throw new Error("Nenhum canal de cobrança foi entregue. Revise as integrações e o consentimento.");
     }
     return { invoiceId: invoice.id, provider: "hodle", providerReference: payment.id, deliveredChannels: delivered };
+  };
+}
+
+export function createOutreachHandler({ store, env = process.env, fetchImpl = fetch, settings = {} } = {}) {
+  if (!store) throw new Error("O armazenamento do NexCode Auto Mode é obrigatório.");
+  return async ({ approvalId, leadId, channel, subject = "", message = "" } = {}) => {
+    const lead = store.getLead(leadId);
+    if (!lead) throw new Error("Lead não encontrado.");
+    if (!["consented", "documented_legitimate_interest"].includes(lead.contact_permission) || !lead.contact_permission_evidence || lead.opt_out_at) {
+      throw new Error("Contato bloqueado: permissão documentada ausente ou lead opt-out.");
+    }
+    if (channel === "email" && !lead.contact_email) throw new Error("Lead sem e-mail cadastrado.");
+    if (channel === "whatsapp" && !lead.contact_phone) throw new Error("Lead sem telefone cadastrado.");
+    if (!["email", "whatsapp"].includes(channel)) throw new Error("Canal de contato inválido.");
+    const cleanSubject = safeText(subject).slice(0, 180) || "Contato comercial";
+    const cleanMessage = String(message || "").trim().slice(0, 5000);
+    if (!cleanMessage) throw new Error("Mensagem de contato vazia.");
+    const contentHash = createHash("sha256").update(channel + "\\n" + cleanSubject + "\\n" + cleanMessage).digest("hex");
+    const begun = store.beginOutreach({ leadId, channel, contentHash });
+    if (begun.duplicate) return { leadId, skipped: "already_sent" };
+    try {
+      let providerMessageId;
+      const idempotencyKey = "nexcode-outreach-" + String(approvalId || leadId) + "-" + channel;
+      if (channel === "email") {
+        const smtp = settings.email || {};
+        const text = cleanMessage + "\\n\\nSe não deseja receber novos contatos, responda a este e-mail com SAIR.";
+        if (env.NEXCODE_WHATSAPP_BRIDGE_URL && env.NEXCODE_WHATSAPP_BRIDGE_TOKEN && smtp.host && smtp.user && smtp.pass && smtp.from) {
+          const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\\/$/, "") + "/send-email", {
+            method: "POST", headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": idempotencyKey },
+            body: { email: smtp, to: lead.contact_email, subject: cleanSubject, text }
+          });
+          providerMessageId = result.id;
+        } else if (env.RESEND_API_KEY && env.NEXCODE_EMAIL_FROM) {
+          const result = await requestJson(fetchImpl, "https://api.resend.com/emails", {
+            method: "POST", headers: { authorization: "Bearer " + env.RESEND_API_KEY, "idempotency-key": idempotencyKey },
+            body: { from: env.NEXCODE_EMAIL_FROM, to: [lead.contact_email], subject: cleanSubject, text }
+          });
+          providerMessageId = result.id;
+        } else throw new Error("Canal de e-mail não configurado para prospecção.");
+      } else {
+        if (!env.NEXCODE_WHATSAPP_BRIDGE_URL || !env.NEXCODE_WHATSAPP_BRIDGE_TOKEN) throw new Error("WhatsApp pessoal não está conectado pela bridge local.");
+        const text = cleanMessage + "\\n\\nSe não deseja receber novas mensagens pelo WhatsApp, responda SAIR.";
+        const result = await requestJson(fetchImpl, env.NEXCODE_WHATSAPP_BRIDGE_URL.replace(/\\/$/, "") + "/send-whatsapp", {
+          method: "POST", headers: { authorization: "Bearer " + env.NEXCODE_WHATSAPP_BRIDGE_TOKEN, "idempotency-key": idempotencyKey },
+          body: { to: lead.contact_phone, text }
+        });
+        providerMessageId = result.id;
+      }
+      if (!providerMessageId) throw new Error("O provedor não retornou um identificador de mensagem.");
+      store.finishOutreach({ leadId, channel, contentHash, providerMessageId });
+      return { leadId, channel, providerMessageId, sent: true };
+    } catch (error) {
+      store.finishOutreach({ leadId, channel, contentHash, error: error.message });
+      throw error;
+    }
   };
 }
 
