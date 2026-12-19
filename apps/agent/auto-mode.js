@@ -88,6 +88,7 @@ export function createAutoModeStore({
       phone TEXT,
       billing_consent INTEGER NOT NULL DEFAULT 0,
       billing_channels_json TEXT NOT NULL DEFAULT '[]',
+      asaas_customer_id TEXT,
       consent_at TEXT,
       status TEXT NOT NULL DEFAULT 'active',
       created_at TEXT NOT NULL,
@@ -115,6 +116,9 @@ export function createAutoModeStore({
       currency TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'scheduled',
       provider_reference TEXT,
+      payment_url TEXT,
+      pix_payload TEXT,
+      pix_encoded_image TEXT,
       created_at TEXT NOT NULL,
       paid_at TEXT,
       UNIQUE(contract_id, due_at)
@@ -155,7 +159,33 @@ export function createAutoModeStore({
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS audit_created_idx ON audit_events(created_at);
+    CREATE TABLE IF NOT EXISTS provider_events (
+      id TEXT PRIMARY KEY,
+      provider TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      resource_id TEXT,
+      processed_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS billing_deliveries (
+      id TEXT PRIMARY KEY,
+      invoice_id TEXT NOT NULL REFERENCES invoices(id),
+      channel TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'sending',
+      provider_message_id TEXT,
+      attempts INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL,
+      sent_at TEXT,
+      UNIQUE(invoice_id, channel)
+    );
   `);
+  const ensureColumn = (table, column, declaration) => {
+    const existing = new Set(db.prepare("PRAGMA table_info(" + table + ")").all().map(row => row.name));
+    if (!existing.has(column)) db.exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + declaration);
+  };
+  ensureColumn("clients", "asaas_customer_id", "TEXT");
+  ensureColumn("invoices", "payment_url", "TEXT");
+  ensureColumn("invoices", "pix_payload", "TEXT");
+  ensureColumn("invoices", "pix_encoded_image", "TEXT");
 
   let timer = null;
   let tickRunning = false;
