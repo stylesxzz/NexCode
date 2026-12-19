@@ -379,7 +379,7 @@ const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,"htt
    const raw=await rawBody(req);let event;try{event=JSON.parse(raw)}catch{return send(res,400,{error:"JSON do webhook inválido."})}
    if(event.event==="WEBHOOK_TEST")return send(res,200,{ok:true,test:true});
    const eventType=String(event.event||""),secret=cfg.hodle?.webhookSecrets?.[eventType]?.secret||process.env["HODLE_WEBHOOK_SECRET_"+eventType]||"";
-   const result=await verifyHodlePaymentEvent({rawBody:raw,signature:req.headers["x-hodle-signature"],timestamp:req.headers["x-hodle-timestamp"],secret,settings:hodleSettings,store:autoMode});
+   const result=await verifyHodlePaymentEvent({rawBody:raw,signature:req.headers["x-hodle-signature"],timestamp:req.headers["x-hodle-timestamp"],secret,settings:{...(cfg.hodle||{}),publicUrl:cfg.publicUrl||""},store:autoMode});
    return send(res,200,{ok:true,...result});
   }
   if(u.pathname==="/api/auth/status"&&req.method==="GET"){const local=isLoopbackRequest(req),needsPassword=!!cfg.setupComplete&&!cfg.dashboardPasswordHash;return send(res,200,{setupRequired:!cfg.setupComplete,needsPassword,authenticated:isDashboardAuthenticated(req),ownerPhone:isDashboardAuthenticated(req)||local?cfg.ownerPhone||"":undefined,whatsapp:local&&needsPassword?{status:whatsappRuntime.status,phone:whatsappRuntime.phone,ownerMatches:whatsappRuntime.ownerMatches,qrDataUrl:whatsappRuntime.qrDataUrl}:undefined})}
