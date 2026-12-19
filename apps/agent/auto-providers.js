@@ -393,17 +393,18 @@ export function createOutreachHandler({ store, env = process.env, fetchImpl = fe
     const expectedRecipient = channel === "email" ? lead.contact_email : lead.contact_phone;
     if (!recipient || String(recipient) !== String(expectedRecipient)) return { leadId, skipped: "recipient_changed" };
     if (!["email", "whatsapp"].includes(channel)) throw new Error("Canal de contato inválido.");
+    if ((lead.contact_opt_out_channels || []).includes(channel)) return { leadId, skipped: "channel_opted_out" };
     const cleanSubject = safeText(subject).slice(0, 180) || "Contato comercial";
     const cleanMessage = String(message || "").trim().slice(0, 5000);
     if (!cleanMessage) throw new Error("Mensagem de contato vazia.");
     const contentHash = createHash("sha256").update(channel + "\n" + cleanSubject + "\n" + cleanMessage).digest("hex");
     let begun;
     try { begun = store.beginOutreach({ leadId, channel, contentHash }); }
-    catch (error) { const latest = store.getLead(leadId); if (!latest || latest.opt_out_at || !["consented", "documented_legitimate_interest"].includes(latest.contact_permission) || !latest.contact_permission_evidence) return { leadId, skipped: "permission_withdrawn" }; throw error; }
+    catch (error) { const latest = store.getLead(leadId); if (!latest || latest.opt_out_at || latest.contact_permission === "opted_out" || (latest.contact_opt_out_channels || []).includes(channel) || !["consented", "documented_legitimate_interest"].includes(latest.contact_permission) || !latest.contact_permission_evidence) return { leadId, skipped: "permission_withdrawn" }; throw error; }
     if (begun.duplicate) return { leadId, skipped: "already_sent" };
     const latestLead = store.getLead(leadId);
     const latestRecipient = channel === "email" ? latestLead?.contact_email : latestLead?.contact_phone;
-    if (!latestLead || latestLead.opt_out_at || latestLead.contact_permission === "opted_out" || !["consented", "documented_legitimate_interest"].includes(latestLead.contact_permission) || !latestLead.contact_permission_evidence || String(latestRecipient || "") !== String(recipient)) {
+    if (!latestLead || latestLead.opt_out_at || latestLead.contact_permission === "opted_out" || !["consented", "documented_legitimate_interest"].includes(latestLead.contact_permission) || !latestLead.contact_permission_evidence || (latestLead.contact_opt_out_channels || []).includes(channel) || String(latestRecipient || "") !== String(recipient)) {
       store.finishOutreach({ leadId, channel, contentHash, error: "Permission or recipient changed before delivery." });
       return { leadId, skipped: "permission_or_recipient_changed" };
     }
