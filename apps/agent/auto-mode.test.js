@@ -208,3 +208,25 @@ describe("outreach approvals", () => {
     store.close();
   });
 });
+
+
+describe("channel-specific outreach opt-out", () => {
+  it("refuses to approve WhatsApp while preserving email permission", () => {
+    const store = createAutoModeStore({ dbPath: ":memory:", intervalMs: 100000 });
+    const lead = store.createLead({
+      companyName: "Empresa com canal bloqueado", sourceUrl: "https://example.com/contato",
+      opportunityReason: "Oportunidade", contactPhone: "5562999990000",
+      contactEmail: "contato@example.com", contactPermission: "consented",
+      contactPermissionEvidence: "Consentimento documentado."
+    });
+    store.withdrawWhatsAppConsent(lead.contact_phone);
+    const approval = store.requestApproval({
+      action: "outreach.send", risk: "sensitive", summary: "WhatsApp bloqueado",
+      details: { leadId: lead.id, channel: "whatsapp", recipient: lead.contact_phone, message: "Olá" }
+    });
+    expect(() => store.decideApproval(approval.id, "approved", "owner")).toThrow("cancelou este canal");
+    expect(store.getLead(lead.id).contact_permission).toBe("consented");
+    expect(store.getLead(lead.id).contact_opt_out_channels).toEqual(["whatsapp"]);
+    store.close();
+  });
+});
