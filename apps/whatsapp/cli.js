@@ -27,6 +27,7 @@ const MAX_MEDIA_BYTES = 24 * 1024 * 1024;
 const MAX_HISTORY = 12;
 const BRIDGE_PORT = Number(process.env.NEXCODE_BRIDGE_PORT || 0);
 const bridgeToken = randomBytes(32).toString("hex");
+const bridgeIdempotency = new Map();
 
 await mkdir(AUTH_DIR, { recursive: true, mode: 0o700 });
 await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -282,6 +283,9 @@ bridgeServer=createServer(async(req,res)=>{
   if(req.method!=="POST")return bridgeResponse(res,405,{error:"Método não permitido."});
   const provided=Buffer.from(String(req.headers.authorization||"").replace(/^Bearer /,"")),expected=Buffer.from(bridgeToken);
   if(provided.length!==expected.length||!timingSafeEqual(provided,expected))return bridgeResponse(res,401,{error:"Bridge token inválido."});
+  const idempotencyKey=String(req.headers["idempotency-key"]||"").slice(0,200),cached=idempotencyKey?bridgeIdempotency.get(idempotencyKey):null;
+  if(cached)return bridgeResponse(res,200,cached);
+  const reply=(status,data)=>{if(status===200&&idempotencyKey){bridgeIdempotency.set(idempotencyKey,data);if(bridgeIdempotency.size>500)bridgeIdempotency.delete(bridgeIdempotency.keys().next().value)}return bridgeResponse(res,status,data)};
   let raw="",size=0;
   try{for await(const chunk of req){size+=chunk.length;if(size>1024*1024)return bridgeResponse(res,413,{error:"Payload muito grande."});raw+=chunk.toString("utf8")}}
   catch{return bridgeResponse(res,400,{error:"Falha ao ler requisição."})}
@@ -295,13 +299,13 @@ bridgeServer=createServer(async(req,res)=>{
       if(payload){const png=await QRCode.toBuffer(payload,{type:"png",width:640,margin:2});sent=await sock.sendMessage(jid,{image:png,caption});await sendText(sock,jid,"Pix copia e cola:\n"+payload)}
       else sent=await sock.sendMessage(jid,{text:String(data.text||"").slice(0,3500)});
       if(data.invoiceUrl)await sendText(sock,jid,"Link seguro de pagamento: "+String(data.invoiceUrl).slice(0,1000));
-      return bridgeResponse(res,200,{id:sent?.key?.id||"baileys-sent"});
+      return reply(200,{id:sent?.key?.id||"baileys-sent"});
     }
     if(req.url==="/send-email"){
       const email=data.email||{},to=String(data.to||"").trim(),subject=String(data.subject||"Cobrança NexCode").slice(0,180),textBody=String(data.text||"").slice(0,20000);
       if(!email.host||!email.user||!email.pass||!email.from||!to)return bridgeResponse(res,400,{error:"Configuração SMTP incompleta."});
       const transport=nodemailer.createTransport({host:String(email.host),port:Math.max(1,Math.min(65535,Number(email.port)||587)),secure:!!email.secure,auth:{user:String(email.user),pass:String(email.pass)}});
-      try{const info=await transport.sendMail({from:String(email.from),to,subject,text:textBody});return bridgeResponse(res,200,{id:info.messageId||"smtp-sent"})}
+      try{const info=await transport.sendMail({from:String(email.from),to,subject,text:textBody});return reply(200,{id:info.messageId||"smtp-sent"})}
       finally{transport.close()}
     }
     return bridgeResponse(res,404,{error:"Rota da bridge não encontrada."});
