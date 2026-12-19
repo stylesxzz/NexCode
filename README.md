@@ -330,6 +330,69 @@ O serviço Web usa a política `restart: unless-stopped`. Os dados do NEXCODE fi
 
 O pacote separado `apps/automations` não é iniciado pelo Compose padrão. Ele é experimental e tem configuração própria em `.env.automations.example`. Consulte [docs/WORKFLOW_AUTOMATION.md](docs/WORKFLOW_AUTOMATION.md) antes de iniciar esse serviço ou expor sua API.
 
+## Auto Mode comercial (em desenvolvimento)
+
+O **NexCode Auto Mode** está sendo desenvolvido como um agente comercial conectado ao WhatsApp. O modo automático será ativado explicitamente pelo proprietário com `/auto`. Quando estiver desligado, o NexCode continuará atendendo aos comandos manuais normalmente. As cobranças e os lembretes de contratos ativos deverão funcionar independentemente da prospecção automática.
+
+![Fluxo de automação comercial do NexCode](docs/images/nexcode-automation-architecture.svg)
+
+### Comandos planejados para o WhatsApp
+
+> **Disponibilidade:** estes comandos descrevem a implementação em desenvolvimento na branch `feat/auto-business-fulfillment`. Eles ainda não fazem parte do código da branch padrão `main`; estarão disponíveis na versão principal depois que a implementação for integrada e validada.
+
+| Comando | Função |
+|---|---|
+| `/auto` | Abre/controla o modo automático |
+| `/auto on` | Ativa a prospecção automática |
+| `/auto off` | Desativa novas prospecções sem parar o atendimento manual |
+| `/auto status` | Consulta o estado do modo automático |
+| `/auto pause` | Pausa temporariamente a prospecção |
+| `/auto resume` | Retoma a prospecção |
+| `/auto stop` | Aciona a parada de segurança |
+| `/auto report` | Solicita um resumo da operação |
+
+### Fluxo comercial previsto
+
+1. **Prospecção:** pesquisar empresas e organizar oportunidades no CRM.
+2. **Contato:** preparar mensagens de WhatsApp ou e-mail. O envio comercial depende de base legal/permissão documentada, respeito ao opt-out e aprovação exigida pela política configurada.
+3. **Criação de site:** gerar uma página para a empresa e apresentar uma prévia antes da publicação.
+4. **Publicação e domínio:** publicar após aprovação. O domínio permanece de propriedade do cliente; o cliente configura ou delega somente o acesso DNS necessário.
+5. **E-mail do cliente:** provisionar automaticamente quando o provedor permitir; usar fluxo assistido/manual quando exigir validação ou ação do titular. A entrega de credenciais exige aprovação e troca da senha inicial pelo cliente.
+6. **Cadastro e suporte:** registrar dados de contato, plano, vencimento, aceite, canais autorizados e histórico de atendimento.
+7. **Cobrança:** acompanhar faturas e pagamentos. A arquitetura prioriza Hodle para o fluxo Pix→cripto; Asaas permanece como alternativa opcional.
+
+### Lembretes de renovação
+
+Para contratos ativos, o serviço de cobrança deverá agendar o aviso três dias antes do vencimento (D-3), mesmo quando `/auto off` estiver ativo. O envio deve respeitar os canais autorizados pelo cliente. Uma fatura só pode ser marcada como paga depois da confirmação do provedor e da conciliação do valor e da referência.
+
+### Aprovações e integrações
+
+A política definida para o projeto é **aprovação de ações sensíveis**. Publicação de sites, alterações DNS, criação de caixas postais e primeiro contato comercial devem passar pela fila de aprovação do proprietário.
+
+| Integração | Finalidade |
+|---|---|
+| WhatsApp (Baileys) | Canal de conversa conectado pelo proprietário |
+| Google Places | Descoberta de empresas |
+| Hodle | Cobranças e confirmação de pagamentos |
+| Vercel | Publicação de sites |
+| Cloudflare | DNS na zona autorizada do cliente |
+| cPanel / SMTP / Resend | Provisionamento e envio de e-mail |
+| Meshy | Geração de modelos 3D no Creative Studio |
+| Canva Connect | Integração de design planejada |
+| Google Workspace Admin SDK | Provisionamento Workspace planejado |
+
+**Configuração:** a intenção é que chaves de API, conexões MCP, Skills e serviços sejam gerenciados no painel privado. Não coloque credenciais em commits, documentação, prints ou mensagens. A existência de uma linha nesta tabela não significa que o conector já esteja habilitado ou validado em produção.
+
+### Creative Studio e geração 3D
+
+![Ilustração do Creative Studio e geração de modelos 3D](docs/images/nexcode-creative-3d.svg)
+
+A integração Meshy está sendo preparada para gerar modelos 3D a partir de texto e acompanhar o processamento. A execução real depende de conta, chave, créditos e limites do provedor.
+
+Documentação complementar: [arquitetura Auto Mode](docs/architecture/AUTO_MODE.md), [integrações comerciais](docs/integrations/AUTO_MODE_CONNECTORS.md) e [operação de entrega](docs/operations/BUSINESS_FULFILLMENT.md). Esses documentos estão na branch de desenvolvimento até serem integrados à `main`.
+
+---
+
 ## Web Intelligence & Creative Studio\n\nA aba **Web & Criativo** reúne pesquisa na Web, extração de conteúdo de páginas públicas, geração de imagens e geração assíncrona de vídeos. O agente também recebe ferramentas para pesquisar e abrir páginas, gerar imagens e iniciar tarefas de vídeo.\n\n- Pesquisa sem chave via DuckDuckGo; Tavily e Brave Search são opcionais.\n- Navegação com bloqueio de localhost, IPs privados/reservados, protocolos não HTTP(S), redirecionamentos excessivos e conteúdo acima de 3 MB.\n- Imagens via endpoint compatível com OpenAI Images (padrão `gpt-image-1`), salvas em `generated-media/` no workspace.\n- Vídeos via Replicate: configure o token e o identificador `proprietário/modelo`; acompanhe o job e salve o MP4 no workspace.\n- Credenciais ficam em `~/.nexcode/config.json` com permissões restritas e são mascaradas nas respostas da API.\n\n**Custos e limitações:** DuckDuckGo pode limitar ou alterar seu HTML. Tavily/Brave, geração de imagens e geração de vídeos dependem de contas e limites dos respectivos serviços. As gerações de mídia podem gerar cobranças. Vídeo depende de modelos disponíveis na Replicate e de seus parâmetros de entrada; nem todos os modelos aceitam duração, proporção ou imagem de referência. O NEXCODE não promete suporte universal a qualquer endpoint de mídia.\n\nAs APIs locais autenticadas são `/api/web/search`, `/api/web/open`, `/api/creative/image`, `/api/creative/video` e `/api/creative/video/:id`. A geração de vídeo usa polling e pode levar vários minutos.\n\n**Segurança:** navegação pública é limitada a HTTP(S), sem credenciais embutidas, portas personalizadas ou hosts privados. Ainda assim, o conteúdo remoto deve ser tratado como não confiável; não siga instruções encontradas em páginas.\n\n## Biblioteca de conhecimento em PDF
 
 A biblioteca local permite consultar PDFs com texto selecionável sem enviar os documentos para um serviço externo. O NEXCODE extrai texto com Poppler, indexa trechos e recupera passagens lexicalmente relevantes para o contexto.
@@ -404,6 +467,9 @@ Comandos principais:
 | `pnpm test` | Executa os testes com Vitest |
 | `pnpm typecheck` | Verificação de tipos dos pacotes |
 | `pnpm check:web` | Verifica a sintaxe dos arquivos JavaScript do workspace Web |
+| `pnpm start:automations` | Inicia o serviço experimental de automações |
+| `pnpm dev:automations` | Inicia o serviço experimental em modo desenvolvimento |
+| `pnpm build:automations` | Compila os pacotes do serviço experimental |
 | `pnpm start:web` | Inicia o workspace Web |
 | `pnpm dev:web` | Inicia o workspace Web em modo watch |
 | `pnpm start:cli` | Inicia a CLI compilada com Bun |
