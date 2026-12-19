@@ -1,12 +1,12 @@
 # NEXCODE
 
 <p align="center">
-  <img src="docs/images/nexcode-banner.jpg" alt="Banner Nexus Code com mascote de serpente e crédito Samael/stylesxzz" width="100%" />
+  <img src="docs/images/nexcode-banner.svg" alt="NEXCODE — agente de IA, automação e operação comercial" width="100%" />
 </p>
 
 <p align="center">
   <strong>Um workspace de IA local, agente de desenvolvimento e plataforma open source de automação.</strong><br />
-  Chat • CLI/TUI • Memória • Skills • MCP • Equipes de subagentes • Workflows
+  Chat • CLI/TUI • Memória • Skills • MCP • Subagentes • Auto Mode • Sites • DNS • E-mail • 3D
 </p>
 
 <p align="center">
@@ -493,10 +493,10 @@ O NEXCODE está em desenvolvimento ativo. A tabela abaixo diferencia recursos ex
 | Dashboard privado, login por senha e Workspace Web | Disponível; requer pareamento WhatsApp para o fluxo integrado |
 | WhatsApp Edition (Baileys) | Primeira etapa integrada; exige teste real de QR e reconexão |
 | Registro genérico de APIs e serviços | Disponível; adaptadores dependem do provedor |
-| Auto Mode persistente | Fundação disponível; prospecção depende de Google Places |
-| Contato comercial autônomo | Pendente; não envia mensagens a leads nesta etapa |
+| Auto Mode persistente | Disponível com SQLite, fila de jobs, comandos, limites e auditoria; conectores externos exigem configuração |
+| Contato comercial | Primeiro contato condicionado a permissão documentada e aprovação individual; follow-ups e negociação autônomos pendentes |
 | Cobranças Hodle no Auto Mode | Adaptador e webhook implementados; requer KYC, Pix de terceiros e teste sandbox/produção |
-| Domínio e DNS automatizados | Configuração de domínio e instruções; integração DNS gerenciada pendente |
+| Domínio e DNS | DNS Cloudflare limitado à zona autorizada, com aprovação sensível; titularidade permanece do cliente |
 | Configuração de provedores e modelos | Disponível, conforme compatibilidade do endpoint |
 | Ferramentas locais de arquivos e terminal | Disponíveis com controles de aprovação |
 | Equipes de subagentes no Chat | Disponíveis conforme o modelo e o runtime atual |
@@ -508,27 +508,25 @@ O NEXCODE está em desenvolvimento ativo. A tabela abaixo diferencia recursos ex
 | Editor de workflows | Editor inicial integrado; não é ainda um editor visual completo |
 | Catálogo de integrações | 32 definições iniciais; não equivalem a 32 adaptadores prontos |
 | Executor de código arbitrário | Não habilitado no runtime inicial |
-| Filas, retentativas e agendamento durável | Planejados |
+| Jobs, retentativas e agendamento | Fila persistente SQLite e worker; operação 24/7 ainda depende de host, monitoramento e validação externa |
 | OAuth completo para conectores | Pendente |
 | Sandbox dedicado para comandos e workflows | Pendente |
 | Integração nativa Anthropic Messages, streaming e PTY interativo | Pendente conforme o estado atual documentado |
 
 A documentação é atualizada conforme as funcionalidades são implementadas. Se encontrar divergência entre o README e o comportamento real, abra uma issue com os passos para reproduzir.
 
-## Auto Mode e entrega comercial
-
-O painel Auto Mode inclui CRM, contratos, aprovações, geração de sites estáticos para clientes, publicação Vercel aprovada, DNS Cloudflare com escopo por zona, provisionamento cPanel + Resend aprovado e geração Meshy text-to-3D. Cobranças de contratos ativos continuam independentes do comando /auto. Consulte [guia de operação e integrações comerciais](docs/operations/BUSINESS_FULFILLMENT.md) e [inventário de conectores](docs/integrations/AUTO_MODE_CONNECTORS.md). Serviços externos exigem contas e credenciais próprias; ações sensíveis permanecem sujeitas à aprovação do proprietário.
-
 ## Roadmap
 
-1. Consolidar compatibilidade e experiência de instalação em Linux, macOS, Windows e Termux.
-2. Evoluir o editor visual de automações e o inspetor de execução.
-3. Adicionar SDK de conectores e integrações reais de forma incremental.
-4. Implementar filas duráveis, retries, backoff, concorrência, idempotência e triggers agendados.
-5. Adicionar cofre de credenciais, OAuth2 e escopos por integração.
-6. Implementar execução isolada para código e ferramentas.
-7. Expandir memória semântica, runtime MCP e carregamento contextual de Skills.
-8. Ampliar testes automatizados e matriz multiplataforma.
+1. Concluir testes reais dos conectores comerciais em sandbox e produção controlada.
+2. Integrar Canva OAuth e Google Workspace Admin SDK.
+3. Evoluir o gerador estático para sites multipágina/CMS e editor visual.
+4. Expandir testes de segurança, monitoramento e operação 24/7.
+5. Consolidar compatibilidade e experiência de instalação em Linux, macOS, Windows e Termux.
+6. Evoluir o editor visual de automações e o inspetor de execução.
+7. Adicionar SDK de conectores, OAuth2 e escopos mínimos por integração.
+8. Implementar execução isolada para código e ferramentas.
+9. Expandir memória semântica, runtime MCP e carregamento contextual de Skills.
+10. Ampliar testes automatizados e matriz multiplataforma.
 
 ## Contribuição
 
