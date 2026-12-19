@@ -1,0 +1,112 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createAutoModeStore, handleAutoCommand, isSensitiveAutoAction } from "./auto-mode.js";
+
+const resources = [];
+function makeStore(options = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "nexcode-auto-mode-"));
+  const store = createAutoModeStore({ dbPath: join(dir, "auto.sqlite"), ...options });
+  resources.push({ store, dir });
+  return store;
+}
+
+afterEach(() => {
+  for (const resource of resources.splice(0)) {
+    resource.store.close();
+    rmSync(resource.dir, { recursive: true, force: true });
+  }
+});
+
+describe("persistent Auto Mode", () => {
+  it("starts in manual mode and persists the control state", () => {
+    const store = makeStore();
+    expect(store.getStatus().enabled).toBe(false);
+    store.setControl("on");
+    expect(store.getStatus().enabled).toBe(true);
+  });
+
+  it("separates prospecting control from recurring billing", async () => {
+    const store = makeStore();
+    const client = store.createClient({
+      name: "Cliente de teste",
+      email: "financeiro@example.com",
+      billingConsent: true,
+      billingChannels: ["email"]
+    });
+    store.createContract({
+      clientId: client.id,
+      description: "Manutenção mensal",
+      amountCents: 10000,
+      currency: "BRL",
+      billingPeriodDays: 30,
+      nextDueAt: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+      accepted: true,
+      acceptedAt: new Date().toISOString()
+    });
+    expect(store.listInvoices()).toHaveLength(1);
+    store.setControl("off");
+    expect(store.getStatus().enabled).toBe(false);
+    expect(store.getStatus().activeContracts).toBe(1);
+    expect(store.listJobs()).toHaveLength(1);
+  });
+
+  it("requires explicit contract acceptance", () => {
+    const store = makeStore();
+    const client = store.createClient({ name: "Cliente", email: "cliente@example.com" });
+    expect(() => store.createContract({
+      clientId: client.id,
+      description: "Plano mensal",
+      amountCents: 10000,
+      nextDueAt: new Date().toISOString()
+    })).toThrow(/aceite explícito/);
+  });
+
+  it("rejects duplicate leads and requires a public HTTPS source", () => {
+    const store = makeStore();
+    const input = {
+      companyName: "Empresa Exemplo",
+      website: "https://example.com",
+      sourceUrl: "https://example.com/contact",
+      opportunityReason: "Site desatualizado",
+      dedupeKey: "example.com"
+    };
+    expect(store.createLead(input).company_name).toBe("Empresa Exemplo");
+    expect(() => store.createLead(input)).toThrow(/duplicado/);
+    expect(() => store.createLead({ ...input, sourceUrl: "http://example.com" })).toThrow(/HTTPS/);
+  });
+
+  it("creates approvals with single-use decisions", () => {
+    const store = makeStore();
+    const approval = store.requestApproval({
+      action: "publish_paid_site",
+      risk: "sensitive",
+      summary: "Publicar site com custo de hospedagem"
+    });
+    expect(store.decideApproval(approval.id, "approved").status).toBe("approved");
+    expect(() => store.decideApproval(approval.id, "approved")).toThrow(/não está mais pendente/);
+  });
+
+  it("formats owner commands and reports missing sales adapters honestly", async () => {
+    const store = makeStore();
+    expect(await handleAutoCommand(store, "/auto")).toContain("DESLIGADA");
+    expect(await handleAutoCommand(store, "/auto on")).toContain("conectores");
+    expect(store.getStatus().enabled).toBe(true);
+    expect(await handleAutoCommand(store, "/auto off")).toContain("desligado");
+  });
+
+  it("marks financial, contractual and irreversible actions as sensitive", () => {
+    expect(isSensitiveAutoAction("create_payment")).toBe(true);
+    expect(isSensitiveAutoAction("sign_contract")).toBe(true);
+    expect(isSensitiveAutoAction("summarize_public_website", "normal")).toBe(false);
+  });
+
+  it("runs registered durable jobs and records completion", async () => {
+    const store = makeStore({ handlers: { "demo.test": async payload => expect(payload.value).toBe(42) } });
+    const job = store.enqueueJob({ kind: "demo.test", payload: { value: 42 }, runAt: new Date(Date.now() - 1000).toISOString() });
+    await store.runOnce();
+    expect(store.listJobs()[0].status).toBe("succeeded");
+    expect(store.listJobs()[0].id).toBe(job.id);
+  });
+});
