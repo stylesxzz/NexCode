@@ -47,6 +47,10 @@ Cada webhook tem seu próprio segredo. Salve o segredo no campo do evento corres
 
 Os eventos reais são colocados em uma fila durável e reconciliados em segundo plano. O NexCode consulta a API Hodle antes de marcar uma fatura como paga; `DEPOSIT_PIX_CONFIRMED` sozinho não marca pagamento como concluído, pois a entrega do ativo ainda pode estar pendente. O evento é deduplicado por `data.eventId`.
 
+## Primeiro contato comercial com aprovação
+
+Leads descobertos começam com permissão `unknown` e não podem ser contatados. O proprietário deve registrar `consented` ou `documented_legitimate_interest` e uma evidência verificável, revisar o canal, assunto e mensagem e solicitar aprovação. Somente depois de aprovar a solicitação o job pode enviar um único primeiro contato por SMTP/Resend ou WhatsApp pessoal pela bridge local. O envio é deduplicado por lead, canal e hash do conteúdo. Follow-ups automáticos, negociação e fechamento continuam fora do escopo desta etapa. O lead pode ser bloqueado manualmente no painel; `SAIR` no WhatsApp também marca o lead como opt-out.
+
 ## Cobranças recorrentes
 
 A criação de fatura exige contrato aceito, cliente ativo e consentimento explícito para pelo menos um canal de cobrança. O worker de cobrança não depende de `/auto on`: desligar a prospecção não interrompe contratos ativos.
