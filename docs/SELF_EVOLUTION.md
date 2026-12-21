@@ -31,6 +31,14 @@ Self-modification follows the same process. The active checkout is the protected
 
 A successful TypeScript build is not proof of safety. The user must review the diff and authorize the merge. Keep the previous stable commit available for rollback.
 
+## Memory-informed adaptation
+
+The Web Agent has a separate persistent memory layer documented in [MEMORY_ADAPTIVE.md](MEMORY_ADAPTIVE.md). It can retrieve project context, explicit preferences and previous learnings to make later work more consistent. It can also record redacted interaction summaries and detect explicit user corrections/preferences when those options are enabled.
+
+This is adaptation of context and workflow, not model-weight training and not permission for unrestricted self-modification. Memory entries are untrusted reference data. They cannot change system policy, disable approvals, authorize privileged commands, install dependencies, or merge a branch.
+
+When memory suggests a code improvement, the existing self-modification process remains mandatory: create the isolated worktree, obtain approval for each write and command, inspect the resulting diff, run approved checks, and wait for explicit human authorization before integration. Do not treat model confidence or a remembered preference as approval.
+
 ## Agent tools
 
 - `import_github_project`: approval-gated shallow clone into `.nexcode/imports`, followed by a read-only inventory.
