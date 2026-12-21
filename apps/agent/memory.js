@@ -190,10 +190,6 @@ export function addMemory(store, input = {}) {
   const label = redactMemorySecrets(cleanText(input.label, MAX_LABEL));
   const detail = redactMemorySecrets(cleanText(input.detail || input.content, MAX_DETAIL));
   if (!label || !detail) throw new Error("Informe um título e um conteúdo para a memória.");
-  if (/\[SEGREDO REMOVIDO\]/.test(label + " " + detail) && /(senha|password|token|secret|private key|chave privada)/i.test(label + " " + detail)) {
-    throw new Error("Não salve credenciais ou segredos na memória do NEXCODE.");
-  }
-
   const parentCandidate = typeof input.parentId === "string"
     ? store.nodes.find(node => node.id === input.parentId)
     : null;
