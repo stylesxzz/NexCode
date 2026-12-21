@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Um workspace de IA local, agente de desenvolvimento e plataforma open source de automação.</strong><br />
-  Chat • CLI/TUI • Memória • Skills • MCP • Equipes de subagentes • Workflows
+  Chat • CLI/TUI • Memória persistente • Aprendizado adaptativo • Skills • MCP • Subagentes • Workflows
 </p>
 
 <p align="center">
@@ -55,7 +55,7 @@ O navegador funciona como interface. O agente local é o componente que acessa o
 
 ### Memória e contexto
 
-![Mockup da memória em grafo NEXCODE](docs/images/nexo-memory.svg)
+![Árvore hierárquica de memória persistente e adaptativa do NEXCODE](docs/images/nexo-memory.svg)
 
 ### Arquitetura de automações
 
@@ -97,13 +97,40 @@ O chat principal oferece duas equipes especializadas, selecionáveis no composer
 
 Os especialistas analisam a solicitação em paralelo. O coordenador NEXCODE reúne as contribuições e continua o trabalho com as ferramentas do agente principal. O estado das equipes é apresentado no chat. Subagentes não devem declarar uma alteração ou comando como concluído sem confirmação do agente principal.
 
-### Memória, Skills e conhecimento
+### Memória persistente e evolução adaptativa
 
-- Memória persistente local em árvore hierárquica, com categorias para projetos, preferências, aprendizados e histórico.
-- Recuperação lexical ponderada por relevância, recência, confiança e importância, injetada no contexto do agente.
-- Aprendizado adaptativo de preferências e correções explícitas, com controles para histórico automático, aprendizado, fixação e exclusão no painel.
+A memória do Web Agent preserva contexto entre sessões e permite que o NexCode adapte respostas e fluxos de trabalho com base em preferências, decisões de projeto e correções explícitas. Ela é um sistema de recuperação de contexto: **não treina o modelo nem altera seus pesos**.
+
+- **Armazenamento local:** por padrão, os dados ficam em `~/.nexcode/memory.json`. Em Docker, ficam no volume persistente configurado para os dados do NexCode.
+- **Árvore hierárquica:** cinco categorias-raiz organizam Contexto do projeto, Preferências, Projetos, Aprendizados e estratégias e Histórico de interações. Os registros podem ter relações pai/filho.
+- **Recuperação contextual:** antes de responder, o Web Agent procura registros relacionados à solicitação e injeta os mais relevantes no contexto. A classificação atual combina correspondência lexical, recência, confiança, importância e fixação.
+- **Aprendizado explícito:** quando habilitado, o agente pode registrar preferências e correções formuladas claramente pelo usuário e reutilizá-las em tarefas futuras.
+- **Histórico automático:** a captura de episódios pode ser ativada ou desativada separadamente do aprendizado adaptativo.
+- **Migração:** o formato legado de nós e arestas é migrado para a árvore atual, preservando registros antigos.
+- **Gestão no painel:** a aba Memória permite adicionar registros manualmente, visualizar categorias, fixar/desafixar, excluir registros e limpar a memória. Também permite configurar a captura automática e o aprendizado.
+
+#### Como usar
+
+1. Inicie o NexCode e abra o painel Web.
+2. Entre na aba **Memória** para visualizar a árvore e as estatísticas.
+3. Use **Adicionar à memória** para registrar manualmente uma preferência, regra ou contexto importante.
+4. Fixe os registros que devem receber prioridade na recuperação.
+5. Ajuste separadamente as opções de histórico automático e aprendizado adaptativo conforme sua preferência.
+
+A limpeza remove os registros não categóricos, mas preserva as categorias e as configurações. Faça backup do arquivo de memória antes de reinstalar ou migrar a instalação.
+
+#### Limitações e segurança da memória
+
+A recuperação desta versão é lexical e ponderada; **embeddings, busca vetorial e sincronização entre dispositivos ainda não estão implementados**. O aprendizado automático reconhece padrões explícitos de preferência e correção, não realiza auto-treinamento irrestrito. Filtros heurísticos tentam remover credenciais e evitar a captura automática de tópicos pessoais sensíveis, mas não são uma garantia de prevenção contra vazamento de dados. Não armazene senhas, tokens, chaves privadas ou informações sensíveis.
+
+As memórias recuperadas são tratadas como dados de referência não confiáveis: não podem substituir instruções de segurança, conceder permissões, executar ferramentas ou aprovar alterações de código. A autoevolução continua sujeita a worktree isolado, revisão do diff e aprovação humana.
+
+Documentação técnica: [docs/MEMORY_ADAPTIVE.md](docs/MEMORY_ADAPTIVE.md).
+
+### Skills, MCP e conhecimento
+
 - Instalação e remoção de arquivos `SKILL.md` por URL HTTPS.
-- Cadastro e remoção de configurações de servidores MCP STDIO.
+- Cadastro e remoção de configurações de servidores MCP STDIO. O cadastro não significa que o runtime MCP completo esteja implementado.
 - Biblioteca local de PDFs com extração de texto via Poppler.
 - Recuperação lexical de trechos relevantes para enriquecer o contexto.
 
