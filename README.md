@@ -99,7 +99,9 @@ Os especialistas analisam a solicitação em paralelo. O coordenador NEXCODE re�
 
 ### Memória, Skills e conhecimento
 
-- Memória persistente local e visualização em grafo.
+- Memória persistente local em árvore hierárquica, com categorias para projetos, preferências, aprendizados e histórico.
+- Recuperação lexical ponderada por relevância, recência, confiança e importância, injetada no contexto do agente.
+- Aprendizado adaptativo de preferências e correções explícitas, com controles para histórico automático, aprendizado, fixação e exclusão no painel.
 - Instalação e remoção de arquivos `SKILL.md` por URL HTTPS.
 - Cadastro e remoção de configurações de servidores MCP STDIO.
 - Biblioteca local de PDFs com extração de texto via Poppler.
@@ -435,7 +437,7 @@ identifique funcionalidades úteis e proponha como integrá-las ao NEXCODE.
 
 Para autoevolução, o agente trabalha em um Git worktree separado, solicita aprovação para gravações e comandos e apresenta o diff para revisão. O checkout ativo não deve ser alterado diretamente por esse fluxo e nenhuma branch é mesclada automaticamente.
 
-Limitações e controles: [docs/SELF_EVOLUTION.md](docs/SELF_EVOLUTION.md) e [docs/QUICKSTART.md](docs/QUICKSTART.md).
+A memória persistente e adaptativa é documentada em [docs/MEMORY_ADAPTIVE.md](docs/MEMORY_ADAPTIVE.md). Limitações e controles de autoevolução: [docs/SELF_EVOLUTION.md](docs/SELF_EVOLUTION.md) e [docs/QUICKSTART.md](docs/QUICKSTART.md).
 
 ## Configuração e dados locais
 
@@ -504,7 +506,7 @@ O NEXCODE está em desenvolvimento ativo. A tabela abaixo diferencia recursos ex
 | Configuração de provedores e modelos | Disponível, conforme compatibilidade do endpoint |
 | Ferramentas locais de arquivos e terminal | Disponíveis com controles de aprovação |
 | Equipes de subagentes no Chat | Disponíveis conforme o modelo e o runtime atual |
-| Memória persistente e visualização em grafo | Base disponível; recuperação semântica ainda pendente |
+| Memória persistente e árvore hierárquica | Disponível no Web Agent: migração do formato legado, recuperação lexical ponderada, captura adaptativa e gestão pelo painel; embeddings semânticos ainda pendentes |
 | Biblioteca PDF | Busca lexical; sem OCR e sem embeddings |
 | Instalação/remoção de Skills | Disponível; carregamento automático completo no contexto ainda pendente |
 | Cadastro de servidores MCP STDIO | Interface de configuração disponível; runtime MCP completo pendente |
@@ -527,7 +529,7 @@ A documentação é atualizada conforme as funcionalidades são implementadas. S
 4. Implementar filas duráveis, retries, backoff, concorrência, idempotência e triggers agendados.
 5. Adicionar cofre de credenciais, OAuth2 e escopos por integração.
 6. Implementar execução isolada para código e ferramentas.
-7. Expandir memória semântica, runtime MCP e carregamento contextual de Skills.
+7. Evoluir a memória para embeddings semânticos, sincronização opcional e auditoria; ampliar runtime MCP e carregamento contextual de Skills.
 8. Ampliar testes automatizados e matriz multiplataforma.
 
 ## Contribuição
